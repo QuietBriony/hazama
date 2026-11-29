@@ -111,7 +111,7 @@ const story = JSON.parse(readFileSync(new URL("../depths-shell.json", import.met
 const storyText = JSON.stringify(story);
 assert.ok(storyText.includes("体観、波観、思観、財観、創観、観察者観、空観、円観"));
 assert.ok(!storyText.includes("観察観、空観、Void観"), "game names agree with A and the mandala edition, not the market edition");
-assert.ok(!JSON.stringify(story.nodes.S_reso).includes("Void観"), "S uses the same displayed name for 空 as the entrance");
+assert.ok(story.nodes.Y_reso.lines[0].t.includes("観察者観、空観、円観"), "the cup inscription uses the game’s eight names");
 const credits = readFileSync(new URL("../docs/FLY-CIRCUIT-CREDITS.md", import.meta.url), "utf8");
 assert.ok(credits.includes(projection.sourceSha256) && credits.includes("CC BY 4.0") && credits.includes("not equivalent"));
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");

@@ -252,6 +252,7 @@ body[data-backdrop="threshold"] .hz-stage[data-stage="omega"] { object-position:
    読む前の小景は本文と一緒にスクロールするので、固定の読書領域を狭めない。 */
 body[data-scene="water"] { --scene-picture: url("assets/hazama-body-water-e57.webp"); --scene-crop: 50% 82%; }
 body[data-scene="ember"] { --scene-picture: url("assets/hazama-body-ember-e57.webp"); --scene-crop: 44% 46%; }
+body[data-scene="rain-cup"] { --scene-picture: url("assets/hazama-rain-cup-e68.webp"); --scene-crop: 52% 48%; }
 body[data-scene="rain-door"] { --scene-picture: url("assets/hazama-rain-door-e66.webp"); --scene-crop: 65% 43%; }
 body[data-scene="park-gate"] { --scene-picture: url("assets/hazama-park-gate-e62.webp"); --scene-crop: 50% 43%; }
 body[data-scene="park-seat"] { --scene-picture: url("assets/hazama-park-seat-e62.webp"); --scene-crop: 50% 57%; }
@@ -263,6 +264,7 @@ body[data-scene="park-seat"] { --scene-picture: url("assets/hazama-park-seat-e62
 }
 .hz-story-art[data-scene-art="rain-door"] { object-position: 65% 43%; }
 .hz-story-art[data-scene-art="ember"] { object-position: 44% 50%; }
+body:not(.surfaced):not(.omega)[data-scene="rain-cup"] .hz-story-art[data-scene-art="rain-cup"],
 body:not(.surfaced):not(.omega)[data-scene="rain-door"] .hz-story-art[data-scene-art="rain-door"],
 body:not(.surfaced):not(.omega)[data-scene="water"] .hz-story-art[data-scene-art="water"],
 body:not(.surfaced):not(.omega)[data-scene="ember"] .hz-story-art[data-scene-art="ember"],

@@ -9,7 +9,7 @@
    - E57: 取り残した optional precache は SW 再起動後の最初の fetch で一回だけ再走（waitUntil で延命）。
 ========================================================= */
 
-const VERSION = "hazama-pwa-e67";
+const VERSION = "hazama-pwa-e68";
 const RELEASE = VERSION.replace("hazama-pwa-", "");
 const CACHE_PREFIX = "hazama-pwa-";
 const STATIC_CACHE = `${VERSION}-static`;
@@ -43,6 +43,7 @@ const OPTIONAL_PRECACHE_URLS = [
   "assets/hazama-body-water-e57.webp",
   "assets/hazama-body-ember-e57.webp",
   "assets/hazama-rain-door-e66.webp",
+  "assets/hazama-rain-cup-e68.webp",
   "assets/hazama-park-gate-e62.webp",
   "assets/hazama-park-seat-e62.webp",
   "assets/hazama-descent-drift.webp",
