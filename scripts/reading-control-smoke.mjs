@@ -251,7 +251,9 @@ console.log("body-choice response smoke PASS (ten outcomes, reveal modes, no rep
 for (const [from, to, deep, quiet] of [
   ["J", "K", /声が柵を越える/, /鎖の最後のひと鳴り/],
   ["B", "C", /割れた月を覗く/, /月から目を離す/],
-  ["C", "D", /その人の唇が動いて/, /あちらでも一歩/]
+  ["C", "D", /その人の唇が動いて/, /あちらでも一歩/],
+  ["B_reso", "E_reso", /指先に、細い格子の跡/, /踵を離れた水/],
+  ["E_reso", "H_reso", /虫が乾いた石へ/, /虫が私の靴に乗る/]
 ]) {
   for (const loop of [0, 1]) {
     for (const choice of story.nodes[from].choices.filter(c => c.kind === "descend")) {
