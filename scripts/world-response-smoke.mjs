@@ -89,6 +89,7 @@ const choose = source.match(/  function choose\(c\) \{[\s\S]*?\n  \}/)?.[0];
 const resist = source.match(/  function resolveResist\(c\) \{[\s\S]*?\n  \}/)?.[0];
 assert.ok(choose && resist);
 const events = [];
+let arrival;
 const state = { id: "B", attunement: 0, visits: { B: 1 }, sink: 0, dread: 0, returnPaths: 4,
   observer: 1, resisted: 0, refused: 0 };
 const sandbox = {
@@ -98,22 +99,78 @@ const sandbox = {
   isAttuned: () => state.attunement >= 6,
   Route: { resolve: (_id, c) => c.to },
   Audio: { respond: cue => events.push(["sound", cue, state.id]) },
-  renderNode(id) { state.id = id; state.visits[id] = (state.visits[id] || 0) + 1; events.push(["node", id]); },
+  renderNode(id, context) { arrival = context; state.id = id; state.visits[id] = (state.visits[id] || 0) + 1; events.push(["node", id]); },
   renderEdge() { events.push(["edge"]); }
 };
-vm.createContext(sandbox); vm.runInContext(choose + "\n" + resist, sandbox);
+const memoryTable = source.match(/  const CHOICE_MEMORIES = \{[\s\S]*?\n  \};/)?.[0];
+assert.ok(memoryTable);
+vm.createContext(sandbox);
+vm.runInContext(memoryTable + "\n" + choose + "\n" + resist, sandbox);
 function run(c) { events.length = 0; sandbox.choose(c); return events.at(-1); }
 assert.deepEqual(run({ kind: "descend", gain: 1, to: "C" }), ["sound", "recognition", "C"]);
 assert.deepEqual(events[0], ["node", "C"], "response follows the new atmosphere, not the old node");
+assert.equal(arrival.from, "B", "arrival records the source before renderNode changes it");
+assert.equal(arrival.kind, "descend");
+assert.equal(arrival.deep, false);
 assert.deepEqual(run({ kind: "descend", gain: 1, to: "D" }), ["sound", "descend", "D"], "not every attunement point plays a motif");
 assert.deepEqual(run({ kind: "descend", to: "C" }), ["sound", "return", "C"]);
 state.attunement = 5;
 assert.deepEqual(run({ kind: "descend", gain: 1, to: "E" }), ["sound", "recognition", "E"]);
+run({ kind: "descend", deep: true, to: "F" });
+assert.equal(arrival.from, "E");
+assert.equal(arrival.deep, true, "the actual selected choice reaches the story renderer");
 for (const observer of [1, 6, 12]) {
   state.observer = observer; state.returnPaths = 4;
   assert.equal(run({ kind: "retreat", to: "hold", back: "back", failTo: "fail" })[1], "resist");
 }
 assert.deepEqual(run({ kind: "descend", to: "__edge" }), ["edge"], "edge breath has no overlapping choice motif");
+const story = JSON.parse(readFileSync(new URL("../depths-shell.json", import.meta.url)));
+const translations = JSON.parse(readFileSync(new URL("../locales/en.json", import.meta.url))).strings;
+const endings = new Set(), openings = new Set();
+for (const id of ["J", "J_soma", "E_reso", "E_casc", "E_other"]) {
+  for (const choice of story.nodes[id].choices) {
+    Object.assign(state, { id, cycle: 2, keepsake: null });
+    run(choice);
+    const memory = state.keepsake;
+    assert.equal(memory?.cycle, 2, `${id}: committed choice leaves a memory`);
+    assert.ok(translations[memory.ending] && translations[memory.next], "both lines are translated");
+    endings.add(memory.ending); openings.add(memory.next);
+    state.id = "K";
+    run({ kind: "descend", to: "L" });
+    assert.equal(state.keepsake, memory, "ordinary progress preserves the selected memory");
+  }
+}
+assert.equal(endings.size, 11);
+assert.equal(openings.size, 11);
+// At the shore the water recalls the grate action and the cup recalls the later rim action.
+const shoreSource = source.match(/  function shoreChoices\(choices, arrival\) \{[\s\S]*?\n  \}/)?.[0];
+assert.ok(shoreSource);
+vm.runInContext(shoreSource, sandbox);
+const shore = story.nodes.Y_reso.choices;
+const unchanged = JSON.stringify(shore);
+for (const grate of story.nodes.E_reso.choices) {
+  for (const rim of story.nodes.S_reso.choices) {
+    for (const cup of [false, true]) {
+      Object.assign(state, { id: "E_reso", cycle: 2, keepsake: null });
+      run(grate);
+      const water = state.keepsake;
+      const options = sandbox.shoreChoices(shore, { from: "S_reso", kind: rim.kind, deep: !!rim.deep });
+      assert.equal(state.keepsake, water, "seeing the cup option does not commit it");
+      const choice = options.find(c => !!c.deep === cup);
+      assert.ok(translations[choice.t]);
+      state.id = "Y_reso"; run(choice);
+      if (cup) {
+        assert.match(state.keepsake.ending, rim.deep ? /八つの名/ : /取っ手/);
+        assert.match(state.keepsake.next, rim.deep ? /あの一字/ : /手渡し/);
+        assert.ok(translations[state.keepsake.ending] && translations[state.keepsake.next]);
+      } else {
+        assert.equal(state.keepsake, water, "both original grate choices survive at the water exit");
+      }
+    }
+  }
+}
+assert.equal(JSON.stringify(shore), unchanged, "a later reader gets the original choices");
+
 assert.ok(source.includes('Audio.respond("recognition");'), "echo recognition is wired");
 assert.ok(!/import\s|fetch\(|localStorage|sessionStorage|\.mp3|\.wav/.test(
   source.slice(source.indexOf("  const Audio = (() => {"), source.indexOf("\n  // ---------- 手続き的曼荼羅"))),

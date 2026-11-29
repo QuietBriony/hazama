@@ -29,8 +29,13 @@ for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", 
   sceneEl.scrollTop = 790; listeners.get("scroll")();
   context.follow.stick();
   assert.equal(sceneEl.scrollTop, 790, "upward scrolling near the bottom must not reactivate following");
+  context.follow.showReply();
+  assert.equal(sceneEl.scrollTop, 800, "choosing a memory reveals its answer even in full-text mode");
+  listeners.get("wheel")(); sceneEl.scrollTop = 500;
+  context.follow.stick();
+  assert.equal(sceneEl.scrollTop, 500, "the reader can scroll back as soon as the reply appears");
 }
-const names = ["clearReadingControl", "armReadingControl", "showReadingPlace", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
+const names = ["clearReadingControl", "armReadingControl", "readingAction", "syncReadingControl", "readScene", "showReadingPlace", "arrivalOpening", "shoreChoices", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
 const production = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
   assert.ok(match, `production ${name} exists`);
@@ -54,6 +59,8 @@ function harness(reduced = false) {
     querySelectorAll(selector) { return this.children.flatMap((el) => [...(el.classList.contains(selector.slice(1)) ? [el] : []), ...el.querySelectorAll(selector)]); }
     addEventListener(event, fn) { this.listeners.set(event, fn); }
     removeEventListener(event, fn) { if (this.listeners.get(event) === fn) this.listeners.delete(event); }
+    getAttribute(name) { return this[name]; }
+    setAttribute(name, value) { this[name] = value; }
     click() { if (!this.disabled) this.listeners.get("click")?.(); }
   }
   const scene = new Element(), button = new Element(), place = new Element();
@@ -66,6 +73,7 @@ function harness(reduced = false) {
     document: { createElement: () => new Element(), body: new Element() },
     $: (id) => id === "reveal-now" ? button : place,
     sceneEl: scene, choicesEl: new Element(), readingFinish: null, sceneSkipHandler: null, revealToken: 0,
+    descentEchoes: new Set(), ECHO_BANK: { D_soma: "footprints" },
     REDUCED: reduced, Preferences: { fullText: false }, RANK: { zero: 0, A: 1, Q: 17 }, WHO_CLASS: {}, ECHO_GATES: ["Q"], ATTUNE: { omegaThreshold: 6 }, RETURN_PATHS_START: 5,
     window: { setTimeout(fn, delay = 0) { timers.set(++nextTimer, { fn, at: now + delay }); return nextTimer; } },
     applyCycle: (_id, n) => n, maybeForeignDrift: (_id, n) => n, applyCycleSkin() {}, applyAtmosphere() {},
@@ -73,7 +81,11 @@ function harness(reduced = false) {
     Audio: { update() {}, breath() {} }, clamp01: (n) => Math.min(1, Math.max(0, n)),
     isAttuned: () => state.attunement >= 6, echoTruthAvail: () => true,
   });
-  context.setBusy = () => context.clearReadingControl();
+  context.setBusy = busy => {
+    context.clearReadingControl();
+    scene.setAttribute("aria-busy", String(busy));
+    context.syncReadingControl();
+  };
   for (const [name, kind] of [["renderChoices", "normal"], ["renderEchoChoices", "echo"], ["renderEdgeChoices", "edge"]]) {
     context[name] = () => { context.setBusy(false); choices.push(kind); };
   }
@@ -88,6 +100,35 @@ function harness(reduced = false) {
     now = end;
   }
   return { context, state, scene, button, choices, advance, get saves() { return saves; } };
+}
+
+// A completed echo can span several screens. The reading button must only move
+// its viewport, including after reaching the last line or changing text size.
+{
+  const h = harness(true);
+  h.context.renderNode("Q"); h.advance(60000);
+  const before = JSON.stringify(h.state);
+  let top = 0;
+  Object.assign(h.scene, { clientHeight: 100, scrollHeight: 250 });
+  Object.defineProperty(h.scene, "scrollTop", {
+    get: () => top, set: n => { top = Math.max(0, Math.min(h.scene.scrollHeight - h.scene.clientHeight, n)); }
+  });
+  h.scene.getBoundingClientRect = () => ({ top: 0, bottom: 100, height: 100 });
+  const positions = [[0, 60], [70, 130], [155, 240]];
+  h.scene.querySelectorAll(".hz-line").forEach((line, i) => {
+    const [start, end] = positions[i];
+    line.getBoundingClientRect = () => ({ top: start - top, bottom: end - top, height: end - start });
+  });
+  h.context.getComputedStyle = () => ({ lineHeight: "30px" });
+  h.context.syncReadingControl();
+  assert.equal(h.button.textContent, "続きを読む");
+  h.button.click(); assert.equal(top, 70, "the cut paragraph starts the next screen");
+  h.button.click(); assert.equal(top, 150);
+  assert.equal(h.button.textContent, "読み返す");
+  h.button.click(); assert.equal(top, 0);
+  h.scene.scrollHeight = h.scene.clientHeight;
+  h.context.syncReadingControl(); assert.equal(h.button.disabled, true);
+  assert.deepEqual(h.choices, ["echo"]); assert.equal(JSON.stringify(h.state), before);
 }
 
 for (const at of [0, 100, 850]) {
@@ -123,16 +164,37 @@ for (const reduced of [false, true]) {
   const h = harness(); h.state.cycle = 1; h.context.renderNode("zero"); h.scene.click(); h.advance(30000);
   assert.deepEqual(h.choices, ["normal"], "existing replay scene-tap shortcut remains available");
 }
-for (const [recognition, wagered, phrase] of [[6, true, "核の外周へ届いた"], [6, false, "届かなかったのではない"], [0, false, "今の認識では"]]) {
+for (const [recognition, wagered, paths, phrase, sceneLine] of [
+  [6, true, 1, "核の外周へ届いた", "first line"],
+  [6, false, 4, "届かなかったのではない", "もう一段ぶんの足場"],
+  [0, false, 4, "今の認識では", "床板がひとつ鳴る"],
+  [0, false, 1, "今の認識では", "肩をすぼめて"]
+]) {
   for (const reduced of [false, true]) {
-    const h = harness(reduced); h.state.attunement = recognition; h.state.wagered = wagered; h.state.activeTrunk = "soma";
+    const h = harness(reduced); h.state.attunement = recognition; h.state.wagered = wagered; h.state.returnPaths = paths; h.state.activeTrunk = "soma";
     h.context.renderEdge(); h.advance(100); h.button.click(); h.advance(30000);
     assert.deepEqual(h.choices, ["edge"], "ending record is rendered exactly once");
+    assert.ok(h.scene.children.some(p => p.classList.contains("hz-line") && p.textContent.includes(sceneLine)), "the visible ending fits the available path");
     assert.ok(h.scene.textContent.includes(phrase), "ending distinguishes reaching, choosing to return, and not reaching");
     assert.ok(h.scene.textContent.includes("身体の道"), "reflection matches the selected trunk");
     assert.equal(h.scene.querySelectorAll(".hz-edge-record").length, 1);
     assert.equal(h.button.disabled, true);
   }
+}
+for (const mode of ["natural", "manual", "reduced"]) {
+  const h = harness(mode === "reduced");
+  h.state.keepsake = { ending: "park memory", cycle: 0 };
+  h.context.renderEdge();
+  if (mode === "manual") { h.advance(100); h.button.click(); }
+  h.advance(60000);
+  assert.deepEqual(h.choices, ["edge"]);
+  assert.equal(h.scene.children[0].textContent, "park memory");
+  assert.equal(h.scene.children.filter(p => p.textContent === "park memory").length, 1);
+  assert.equal(h.scene.querySelectorAll(".hz-edge-record")[0].querySelectorAll(".hz-edge-reflection").length, 1);
+  h.state.cycle++;
+  h.context.renderEdge(); h.advance(60000);
+  assert.ok(!h.scene.textContent.includes("park memory"), "an early return in a later cycle cannot reuse a past action");
+  assert.ok(h.scene.children.some(el => el.classList.contains("hz-edge-reflection")));
 }
 console.log("reading-control smoke PASS (first read, stale timers, echo, replay, reduced motion, three ending states)");
 
@@ -146,3 +208,83 @@ for (const target of ["zero", "Q", "edge"]) {
   assert.equal(h.state.attunement, 0, "full-text preference never scores a choice");
 }
 console.log("automatic full-text smoke PASS (normal, echo, ending)");
+
+// A choice's immediate consequence belongs to this first arrival only. Exercise
+// the real renderer so skipping, delayed callbacks, revisits and source mutation
+// cannot silently repeat it or replace another scene's opening.
+const story = JSON.parse(readFileSync(new URL("../depths-shell.json", import.meta.url), "utf8"));
+const english = JSON.parse(readFileSync(new URL("../locales/en.json", import.meta.url), "utf8")).strings;
+for (const from of ["B_soma", "D_soma", "F_soma", "J_soma", "N_soma"]) {
+  const outcomes = [];
+  for (const choice of story.nodes[from].choices) {
+    const to = choice.to, original = JSON.stringify(story.nodes[to]);
+    for (const mode of ["natural", "manual", "full", "reduced"]) {
+      const h = harness(mode === "reduced");
+      h.context.Preferences.fullText = mode === "full";
+      h.context.DATA.nodes[to] = story.nodes[to];
+      const arrival = { from, kind: choice.kind, deep: choice.deep === true };
+      const consequence = h.context.arrivalOpening(from, to, arrival.deep, true);
+      assert.ok(consequence && english[consequence], "every consequence has English trial coverage");
+      h.context.renderNode(to, arrival);
+      if (mode === "manual") { h.advance(100); h.button.click(); }
+      h.advance(60000);
+      assert.deepEqual(h.scene.children.map(p => p.textContent), [consequence, ...story.nodes[to].lines.slice(1).map(l => l.t)],
+        `${from}/${mode}: the consequence replaces one paragraph, never adds a second copy`);
+      assert.deepEqual(h.choices, ["normal"], "consequence reveal exposes one choice set");
+      assert.equal(JSON.stringify(story.nodes[to]), original, "canonical story data is never overwritten");
+      assert.equal(h.state.attunement, 0, "rendering consequences does not award recognition");
+      assert.equal(h.state.returnPaths, 5, "rendering consequences does not spend ways back");
+      h.context.renderNode(to, arrival); h.advance(60000);
+      assert.equal(h.scene.children[0].textContent, story.nodes[to].lines[0].t, "revisit keeps its own opening");
+      h.context.renderNode("A"); h.advance(60000);
+      assert.equal(h.scene.children[0].textContent, "first line", "consequence cannot leak into the next scene");
+      if (mode === "full") outcomes.push(consequence);
+    }
+  }
+  assert.notEqual(outcomes[0], outcomes[1], `${from}: different choices produce different narrative results`);
+}
+for (const arrival of [null, { from: "B", kind: "descend", deep: true }, { from: "B_soma", kind: "retreat", deep: true }]) {
+  const h = harness(true); h.context.DATA.nodes.D_soma = story.nodes.D_soma;
+  h.context.renderNode("D_soma", arrival); h.advance(60000);
+  assert.equal(h.scene.children[0].textContent, story.nodes.D_soma.lines[0].t, "direct/other-route/retreat entry keeps canonical copy");
+}
+{
+  const h = harness(true); h.state.cycle = 1; h.context.DATA.nodes.D_soma = story.nodes.D_soma;
+  h.context.renderNode("D_soma", { from: "B_soma", kind: "descend", deep: true }); h.advance(60000);
+  assert.equal(h.scene.children[0].textContent, story.nodes.D_soma.lines[0].t, "later cycles retain their existing variation rules");
+}
+console.log("body-choice response smoke PASS (ten outcomes, reveal modes, no replay/leak/mutation, English coverage)");
+for (const [from, to, deep, quiet] of [
+  ["J", "K", /声が柵を越える/, /鎖の最後のひと鳴り/],
+  ["B", "C", /割れた月を覗く/, /月から目を離す/],
+  ["C", "D", /その人の唇が動いて/, /あちらでも一歩/],
+  ["B_reso", "E_reso", /指先に、細い格子の跡/, /踵を離れた水/],
+  ["E_reso", "H_reso", /虫が乾いた石へ/, /虫が私の靴に乗る/],
+  ["H_reso", "M_reso", /踵がゆっくり/, /石を二つ/],
+  ["M_reso", "S_reso", /ひと口飲む/, /湯気が、幹の向こう/],
+  ["S_reso", "Y_reso", /最後の一字/, /コップを返した/],
+  ["Y_reso", "Z", /指をほどいても/, /水がもう一度/]
+]) {
+  for (const loop of [0, 1]) {
+    for (const choice of story.nodes[from].choices.filter(c => c.kind === "descend")) {
+      const h = harness(true);
+      h.state.cycle = loop; h.context.DATA.nodes[to] = story.nodes[to];
+      h.context.renderNode(to, { from, kind: choice.kind, deep: choice.deep === true });
+      h.advance(60000);
+      const opening = h.scene.children[0].textContent;
+      assert.match(opening, choice.deep ? deep : quiet);
+      assert.ok(english[opening]);
+      if (from === "S_reso" && choice.deep) assert.equal(opening, story.nodes[to].lines[0].t);
+      else assert.notEqual(opening, story.nodes[to].lines[0].t);
+    }
+  }
+}
+{
+  const h = harness(true);
+  h.context.DATA.nodes.D_soma = story.nodes.D_soma;
+  h.context.renderNode("D_soma"); h.advance(60000);
+  assert.ok(h.context.descentEchoes.has("D_soma"));
+  h.context.renderNode("zero"); h.advance(60000);
+  assert.equal(h.context.descentEchoes.size, 0, "a new descent starts a fresh recall pool");
+  assert.equal(h.state.visits.D_soma, 1, "older visits remain in the spiral");
+}

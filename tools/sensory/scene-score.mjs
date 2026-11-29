@@ -13,9 +13,9 @@ export const MODES = Object.freeze({
 export const SCENES = Object.freeze([
   { node: "A", indices: [0, 1, 2], label: "編み目に触れる", action: "編み目をなぞり、沈む", cue: "enter", depth: .18, dread: .12, density: .05,
     lines: [
-      "声に意識を向けた途端、手元のデバイスが一度だけ震える。通知はない。視界の縁でピクセルが浮き、その下から鉄錆色の配線が露出した。",
+      "声に耳を澄ますと、掌が一度だけ震えた。視界の端で、四角い光がひとつ浮く。その下に鉄錆色の配線がのぞいている。",
       "『世界は情報じゃない。構造でできている。いま、その編み目を見はじめている』",
-      "線へ指を寄せると、画面の奥で月の縁が二重になる。指を引くと、まだ触れていない床の冷たさが先に来た。"
+      "線へ指を寄せると、薄明かりの向こうで月の縁が二重になる。指を引くと、まだ触れていない床の冷たさが先に来た。"
     ] },
   { node: "B", indices: [2, 3, 4], label: "沈む", action: "月の継ぎ目を覗く", cue: "descend", depth: .28, dread: .3, density: .08,
     lines: [
@@ -25,9 +25,9 @@ export const SCENES = Object.freeze([
     ] },
   { node: "C", indices: [0, 2, 3], label: "気づく", action: "記憶を閉じ、引き返す", cue: "recognition", depth: .4, dread: .38, density: .12,
     lines: [
-      "記憶が、時間順に並ばなくなる。幼い日と、ついさっきが、同じ層に同居する。",
-      "では、いま思い出しているこれは——本当に、あったことなのか。",
-      "確かめる手立てはない。確かめようとした瞬間、その記憶もまた書き直される。"
+      "雨の晩の玄関だ。脱いだばかりの私の靴は小さい。戸の鍵には、背伸びをしてやっと手が届く。",
+      "「おかえり」。口をついて出た声が低い。あの晩、私はまだ、すりガラスに顔が届く背丈でもなかった。",
+      "向こうから息がかかって、すりガラスの隅が白く曇る。指の間に、鍵の冷たさがある。"
     ] },
   { node: "B", indices: [2, 4], label: "引き返す", action: "もう一度、継ぎ目の奥へ", cue: "resist", depth: .4, dread: .48, density: .12,
     lines: [
@@ -36,8 +36,8 @@ export const SCENES = Object.freeze([
     ] },
   { node: "C", indices: [0, 1], label: "同じ場所、違う痕跡", action: "この音での試聴を終える", cue: "return", depth: .46, dread: .54, density: .16,
     lines: [
-      "記憶が、時間順に並ばなくなる。幼い日と、ついさっきが、同じ層に同居する。",
-      "『記憶と物語は同じ構造だ。歴史は固定じゃない。再描画され続けている』"
+      "雨の晩の玄関だ。脱いだばかりの私の靴は小さい。戸の鍵には、背伸びをしてやっと手が届く。",
+      "戸を叩く音が二度。ひと呼吸おいて、もう一度。鍵を忘れた家族が、いつもそうした。"
     ] }
 ].map((scene) => Object.freeze({ ...scene, indices: Object.freeze(scene.indices), lines: Object.freeze(scene.lines) })));
 
