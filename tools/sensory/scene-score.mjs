@@ -25,9 +25,9 @@ export const SCENES = Object.freeze([
     ] },
   { node: "C", indices: [0, 2, 3], label: "気づく", action: "記憶を閉じ、引き返す", cue: "recognition", depth: .4, dread: .38, density: .12,
     lines: [
-      "記憶が、時間順に並ばなくなる。幼い日と、ついさっきが、同じ層に同居する。",
-      "では、いま思い出しているこれは——本当に、あったことなのか。",
-      "確かめる手立てはない。確かめようとした瞬間、その記憶もまた書き直される。"
+      "雨の晩の玄関だ。脱いだばかりの私の靴は小さい。戸の鍵には、背伸びをしてやっと手が届く。",
+      "「おかえり」。口をついて出た声が低い。あの晩、私はまだ、すりガラスに顔が届く背丈でもなかった。",
+      "向こうから息がかかって、すりガラスの隅が白く曇る。指の間に、鍵の冷たさがある。"
     ] },
   { node: "B", indices: [2, 4], label: "引き返す", action: "もう一度、継ぎ目の奥へ", cue: "resist", depth: .4, dread: .48, density: .12,
     lines: [
@@ -36,8 +36,8 @@ export const SCENES = Object.freeze([
     ] },
   { node: "C", indices: [0, 1], label: "同じ場所、違う痕跡", action: "この音での試聴を終える", cue: "return", depth: .46, dread: .54, density: .16,
     lines: [
-      "記憶が、時間順に並ばなくなる。幼い日と、ついさっきが、同じ層に同居する。",
-      "『記憶と物語は同じ構造だ。歴史は固定じゃない。再描画され続けている』"
+      "雨の晩の玄関だ。脱いだばかりの私の靴は小さい。戸の鍵には、背伸びをしてやっと手が届く。",
+      "戸を叩く音が二度。ひと呼吸おいて、もう一度。鍵を忘れた家族が、いつもそうした。"
     ] }
 ].map((scene) => Object.freeze({ ...scene, indices: Object.freeze(scene.indices), lines: Object.freeze(scene.lines) })));
 

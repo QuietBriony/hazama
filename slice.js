@@ -501,9 +501,9 @@
     },
     // 出典: depths-shell.json C lines[0],[3] / 02-yoru2:288-289
     C: {
-      0: ["記憶が、時間順を手放す。幼い日と、ついさっきが、同じ層で隣り合う。",
-          "記憶の並びが、時系列から外れる。昔と、さっきの区別が、層としては付かない。"],
-      3: ["確かめる手立ては、もう無い。確かめにいった手つきが、その記憶を上から描き直す。"]
+      0: ["昔の家の玄関に戻っている。鍵に手を掛けるには、あの頃と同じように踵を上げなくてはならない。",
+          "裸足の裏に冷たいタイルが当たる。玄関の戸に、手が届きそうで届かなかった頃の鍵がある。"],
+      3: ["すりガラスの白い曇りが、ゆっくり広がる。指に挟んだ鍵だけが、いつまでも冷たい。"]
     },
     // 出典: depths-shell.json D lines[0],[3] / 02-yoru2:192-193
     D: {
@@ -839,6 +839,9 @@
       else if (state.visits.B_soma) opening = "声へ顔を向けるより先に、足裏が冷える。前に沈めた重さが、まだここにある。";
       lines[0] = { ...lines[0], t: opening };
     }
+    if (id === "C" && visits > 1) {
+      lines[1] = { ...lines[1], t: "戸が鳴る前に、私の指が膝を二度叩いた。ひと呼吸おいて、最後の一度だけは、戸と膝が一緒に鳴った。" };
+    }
     if (id === "J" && visits > 1) {
       lines[0] = { ...lines[0], t: "靴底が砂をこすった。指をほどくと、鎖が小さく鳴る。いつから私は、ブランコに座っていたのだろう。" };
       lines[1] = { ...lines[1], t: "柵の切れ目に、あの白い支柱が見える。その向こうに人ひとり分の暗がりがある。前に私が立っていたところだ。" };
@@ -876,6 +879,9 @@
     { id: "det_bedrock" }, { id: "det_eightview" }
   ];
   const JUNCTIONS = new Set(["A"]); // 周回で“構造読み”も別の幹を通すジャンクション
+  function takesCycleDetour(fromId, c) {
+    return state.cycle >= 1 && JUNCTIONS.has(fromId) && c.kind === "descend" && (c.trunk || "deep") === "deep";
+  }
   const Route = (() => {
     function seedFor(fromId, kind) {
       const v = state.visits[fromId] || 0;
@@ -929,7 +935,7 @@
           return to;
         }
         // 周回(cycle>=1)：ジャンクションの“構造読み(降下)”も別の寄り道を経由してから合流＝毎周回ちがう幹。
-        if (c.kind === "descend" && JUNCTIONS.has(fromId) && state.cycle >= 1) {
+        if (takesCycleDetour(fromId, c)) {
           return divert(fromId, "descend", c.to, null);
         }
         return c.to;
@@ -1064,6 +1070,7 @@
   function phaseFor(s) { return s < 0.18 ? "surface" : s < 0.45 ? "drift" : s < 0.75 ? "deep" : "bottom"; }
   function backdropFor(rank) { return rank < 2 ? "entry" : rank < 10 ? "drift" : rank < 18 ? "shell" : rank < 27 ? "outer" : "threshold"; }
   function storySceneFor(id, visits) {
+    if (id === "C") return "rain-door";
     if (id === "J") return visits > 1 ? "park-seat" : "park-gate";
     if (id === "J_soma") return "water";
     if (id === "N_soma") return "ember";
@@ -1152,6 +1159,16 @@
   // 直前に選んだ行為を次の場面の出だしへ返す。身体の道は初回用の応答。
   // 1段落を置換する表示素材。進行・seed・保存には触れず、別経路へは持ち越さない。
   function arrivalOpening(from, to, deep, firstVisit) {
+    if (from === "B" && to === "C") {
+      return deep
+        ? "割れた月を覗くと、細い隙間に昔の家の玄関が見えた。気づけば上がり口に裸足で立っている。鍵が、ずいぶん高い。"
+        : "月から目を離す。足もとで雨粒が跳ねた。小さな長靴が脱ぎっぱなしの、昔の家の玄関だ。";
+    }
+    if (from === "C" && to === "D") {
+      return deep
+        ? "鍵を回す。戸の向こうに、いまの私が雨に濡れて立っていた。「ただいま」。その人の唇が動いて、私の喉が震えた。"
+        : "鍵から手を離す。すりガラスから影が消え、戸の向こうで靴が鳴った。私が一歩進むたびに、あちらでも一歩。";
+    }
     if (from === "J" && to === "K") {
       return deep
         ? "「白い支柱が見える」。声が柵を越える。暗がりで、靴が一度だけ砂を踏んだ。「そっちには、何がある？」"
@@ -1460,7 +1477,7 @@
       // Cの退路が尽きた／効かない後は、周回の言い換えも含めて「戻れる」と約束しない。
       // resolveResist は見覚えのあるBへ回しても沈下を深める。行き先・進行値は変えない。
       if (state.id === "C" && isRetreat && !spends) {
-        lead = "記憶を閉じ、引き返そうとする";
+        lead = "戸から離れ、引き返そうとする";
         sub = lockedOut ? "戻り道は効かない。戻っても沈下は深まる" : "戻り道は尽きた。戻っても沈下は深まる";
       }
       const btn = document.createElement("button");
@@ -1485,7 +1502,7 @@
         el.textContent = displayed;
         el.lang = here && Locale.translated(label) ? "en" : "ja";
       }
-      const detourAhead = c.kind === "surface" && state.id !== "A";
+      const detourAhead = (c.kind === "surface" && state.id !== "A") || takesCycleDetour(state.id, c);
       const next = c.to === "__rejoin" ? state.rejoin?.to : c.to;
       if (Locale.english && (detourAhead || !Locale.covers(next))) {
         const tag = document.createElement("span");
@@ -3121,7 +3138,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e65", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e66", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3140,7 +3157,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e65", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e66", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3247,7 +3264,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e65", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e66", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
