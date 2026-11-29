@@ -656,7 +656,10 @@ assert(!css.includes(".hz-strike"), "E56 unused strike class removed");
 //   fresh / current controller → 即起動／旧 controller → takeover 待ち → controllerchange で reload／
 //   timeout・register 失敗 → 新版 css/js が cache にあれば起動、無ければ再試行＋controllerchange 待ち続行／
 //   非 http(s)・serviceWorker getter が投げる origin → 起動／runtime script 停止 → 20s で再試行。
-async function simulateBoot({ controller = null, register = "resolve", cachedShell = false, protocol = "https:", throwingNavigator = false } = {}) {
+const currentCss = `slice.css?v=${cssV}`;
+const currentJs = `slice.js?v=${jsV}`;
+const fullShell = [currentCss, currentJs];
+async function simulateBoot({ controller = null, register = "resolve", cachedUrls = [], protocol = "https:", throwingNavigator = false } = {}) {
   const timers = []; let now = 0;
   const listeners = { controllerchange: [] };
   const appended = [];
@@ -665,7 +668,7 @@ async function simulateBoot({ controller = null, register = "resolve", cachedShe
   const gateButton = { disabled: true, clicks: [], querySelector: () => labelEl, addEventListener(type, fn) { this.clicks.push(fn); }, removeEventListener(type, fn) { this.clicks = this.clicks.filter((f) => f !== fn); } };
   const document = {
     baseURI: "https://example.test/hazama/",
-    querySelector: (sel) => (sel === 'link[rel="stylesheet"]' ? { getAttribute: () => "slice.css?v=test" } : null),
+    querySelector: (sel) => (sel === 'link[rel="stylesheet"]' ? { getAttribute: () => currentCss } : null),
     getElementById: (id) => (id === "gate" ? { setAttribute() {} } : id === "gate-enter" ? gateButton : id === "gate-note" ? noteEl : null),
     createElement: () => ({}),
     body: { appendChild: (el) => appended.push(el) }
@@ -680,11 +683,19 @@ async function simulateBoot({ controller = null, register = "resolve", cachedShe
   if (throwingNavigator) Object.defineProperty(navigator, "serviceWorker", { get() { throw new Error("SecurityError"); } });
   else navigator.serviceWorker = sw;
   let reloads = 0;
+  const cacheEntries = cachedUrls.map((url) => new URL(url, document.baseURI));
   const window = {
     location: { protocol, reload: () => { reloads += 1; } },
     setTimeout: (fn, ms) => { timers.push({ fn, at: now + ms }); return timers.length; },
     clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
-    caches: { match: (url) => Promise.resolve(cachedShell ? { url } : undefined) }
+    caches: {
+      async match(url, { ignoreSearch = false } = {}) {
+        const request = new URL(url, document.baseURI);
+        const hit = cacheEntries.find((entry) => entry.href === request.href ||
+          (ignoreSearch && entry.origin === request.origin && entry.pathname === request.pathname));
+        return hit && { url: hit.href };
+      }
+    }
   };
   const context = vm.createContext({ document, navigator, window, caches: window.caches, URL, Promise, console });
   const flush = async () => { for (let i = 0; i < 12; i++) await new Promise((resolve) => setImmediate(resolve)); };
@@ -722,22 +733,34 @@ const OLD = { scriptURL: "https://example.test/hazama/sw.js?v=e0" };
   assert(handoff.reloads() === 1 && handoff.appended.length === 0, "E56 boot: takeover reloads the shell exactly once");
   assert(handoff.listeners.controllerchange.length === 0, "E56 boot: settled takeover stops listening");
 
-  const cachedLate = await simulateBoot({ controller: OLD, cachedShell: true });
+  const cachedLate = await simulateBoot({ controller: OLD, cachedUrls: fullShell });
   await cachedLate.advance(10000);
   assert(cachedLate.appended.length === 1 && cachedLate.reloads() === 0, "E56 boot: timeout with cached css/js starts the runtime instead of failing");
   assert(cachedLate.listeners.controllerchange.length === 0, "E56 boot: runtime started from cache stops listening (no reload mid-game)");
   await cachedLate.controllerChange(CURRENT);
   assert(cachedLate.reloads() === 0, "E56 boot: a late controllerchange cannot reload a running game");
 
-  const offline = await simulateBoot({ controller: OLD, register: "reject", cachedShell: false });
+  const offline = await simulateBoot({ controller: OLD, register: "reject" });
   assert(offline.appended.length === 0 && offline.labelEl.textContent === "再試行" && offline.gateButton.disabled === false,
     "E56 boot: failed takeover without cache arms retry");
   assert(offline.listeners.controllerchange.length === 1, "E56 boot: retry state keeps waiting for a late activation");
   await offline.controllerChange(CURRENT);
   assert(offline.reloads() === 1, "E56 boot: late activation after a failed takeover reloads automatically");
 
-  const offlineCached = await simulateBoot({ controller: OLD, register: "reject", cachedShell: true });
+  const offlineCached = await simulateBoot({ controller: OLD, register: "reject", cachedUrls: fullShell });
   assert(offlineCached.appended.length === 1 && offlineCached.labelEl.textContent === "沈む", "E56 boot: failed takeover with cached shell starts offline");
+
+  for (const [asset, cachedUrls] of [
+    ["CSS", [currentCss, "slice.js?v=e0"]],
+    ["JS", ["slice.css?v=e0", currentJs]]
+  ]) {
+    const mixed = await simulateBoot({ controller: OLD, register: "reject", cachedUrls });
+    assert(mixed.appended.length === 0 && mixed.labelEl.textContent === "再試行" && !mixed.gateButton.disabled,
+      `E56 boot: only current ${asset} cached must offer retry without starting the runtime`);
+    await mixed.controllerChange(CURRENT);
+    assert(mixed.reloads() === 1 && mixed.appended.length === 0,
+      `E56 boot: only current ${asset} cached must reload on takeover`);
+  }
 
   const stall = await simulateBoot();
   await stall.advance(19999);
@@ -755,7 +778,7 @@ const OLD = { scriptURL: "https://example.test/hazama/sw.js?v=e0" };
   late.appended[0].onload();
   assert(late.labelEl.textContent === "沈む" && late.gateButton.clicks.length === 0 && late.gateButton.disabled === true,
     "E57 boot: late runtime load disarms retry (label, listener, disabled until ready)");
-  const lateCached = await simulateBoot({ controller: OLD, register: "reject", cachedShell: false });
+  const lateCached = await simulateBoot({ controller: OLD, register: "reject" });
   assert(lateCached.labelEl.textContent === "再試行", "E57 boot: failed takeover arms retry");
 }
 

@@ -474,6 +474,10 @@ handoff 前の確認は `docs/autonomy/closeout-checklist.md` を使います。
 
 ## Done
 
+### HZ-BL-044 — 更新時にCSSとJSの版が片方だけ揃った場合の起動判定
+- scope: smoke
+- status: done — 混在する2通りを既存の起動テストに追加。実機の更新・オフライン受入はHZ-BL-001で継続。
+
 ### HZ-BL-043 — 狭い画面で現在地の見出しを最後まで読む
 - scope: runtime / verify
 - status: done — E60候補。日本語・英語の深度Zで折り返しと操作をブラウザ確認。
