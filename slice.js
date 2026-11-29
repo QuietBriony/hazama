@@ -1205,6 +1205,11 @@
     if (from === "S_reso" && to === "Y_reso" && !deep) {
       return "欠けを自分に向けてコップを返した。手が離れる。暗がりで、誰かが一度だけ、ふう、と吹いた。";
     }
+    if (from === "Y_reso" && to === "Z") {
+      return deep
+        ? "『その手、ひらいてみて』。指をほどいても、青い縁の欠けた場所がまだわかる。"
+        : "『そこでも聞こえる？』。岸を離れた私の足もとで、水がもう一度だけ石を打った。";
+    }
     if (from === "B" && to === "C") {
       return deep
         ? "割れた月を覗くと、細い隙間に昔の家の玄関が見えた。気づけば上がり口に裸足で立っている。鍵が、ずいぶん高い。"
@@ -1246,6 +1251,19 @@
     return passages[from + ">" + to]?.[deep === true ? 1 : 0] || null;
   }
 
+  // 岸に着いたときの動作を、この場面のコップの択だけに渡す。水音を選べば格子での記憶が残る。
+  function shoreChoices(choices, arrival) {
+    const returned = arrival?.from === "S_reso" && arrival.kind === "descend" && !arrival.deep;
+    const keepsake = returned ? {
+      ending: "空っぽの手をそっと返す。取っ手が向こうを向くところまで。昔の台所では、いつも私がそうしてもらった。",
+      next: "月の欠けを自分に向けるように、手が動いた。暗がりの誰かへ、また何かを手渡しかけている。"
+    } : {
+      ending: "膝の上に、指で青い縁を描く。八つの名はもうおぼろげなのに、爪は同じところで小さく跳ねた。",
+      next: "欠けた月を見上げる。あの一字を読んだときのように、指先が割れ目で止まった。"
+    };
+    return choices.map(c => c.deep ? { ...c, t: returned ? "コップを返した手の形を覚える" : c.t, keepsake } : c);
+  }
+
   // ---------- slow-reveal レンダラ ----------
   function renderNode(id, arrival = null) {
     let node = DATA.nodes[id];
@@ -1269,6 +1287,7 @@
     } else {
       node = applyCycle(id, node);                             // 主要ノードも巡回/再訪で変異
     }
+    if (id === "Y_reso") node = { ...node, choices: shoreChoices(node.choices, arrival) };
     if (arrival?.kind === "descend") {
       const firstVisit = state.cycle === 0 && state.visits[id] === 1;
       const opening = arrivalOpening(arrival.from, id, arrival.deep, firstVisit);
@@ -1758,7 +1777,7 @@
     state.sink += c.sink || 0;
     state.dread = Math.min(1, state.dread + (c.dread || 0));
     if (c.close && state.returnPaths > 0) state.returnPaths -= 1; // 戻り道は復活しない
-    const memory = CHOICE_MEMORIES[state.id]?.[c.deep === true ? "deep" : c.kind];
+    const memory = c.keepsake || CHOICE_MEMORIES[state.id]?.[c.deep === true ? "deep" : c.kind];
     if (memory) state.keepsake = { cycle: state.cycle, ...memory };
     const to = Route.resolve(state.id, c);   // 分岐ルーティング（表層弾き＝別ルート前進 / 周回＝別の幹）
     if (to === "__edge") { state.wagered = !!c.wager; return renderEdge(); }   // E19: 賭け（核を貫く）かどうかを終端へ持ち越す
@@ -1835,19 +1854,19 @@
     //      認識が薄いまま手前で戻った者を、同じ3行で帰さない。「視たものを抱える」骨格は両方が共有。
     const SURFACE_LINES = isAttuned() ? [
       // E41: 届く認識を持ちながら帰る選択を「未達」と呼ばない。
-      { who: "cold", t: "核へは、届く。それでも、ここで帰ると決めた。" },
-      { who: "n", t: "賭けずに、光のほうへ浮上する。これも、あなたが選んだ結末だ。" },
-      { who: "self", t: "視たものは、消えない。次の入口は、一段、深い。" }
+      { who: "cold", t: "薄明かりの下に、もう一段ぶんの足場が見える。" },
+      { who: "n", t: "足を下ろしかけて、引いた。上の部屋で、時計が一度だけ鳴った。" },
+      { who: "self", t: "目を開ける。薄明かりが、さっきと同じ窓にある。" }
     ] : sank ? [
       // 深く潜って戻り道がほぼ尽きた者：核には届かず、しかし深部の手触りを抱えて帰る。
-      { who: "cold", t: "核へは、まだ降りられない。" },
-      { who: "n", t: "戻り道はもう細い——けれど、あなたは光のほうへ浮上する。" },
-      { who: "self", t: "視たものは、消えない。次の入口は、一段、深い。" }
+      { who: "cold", t: "足もとに手を伸ばす。底には、まだ指が届かない。" },
+      { who: "n", t: "肩をすぼめて細い明かりを抜ける。部屋の空気が頬に触れた。" },
+      { who: "self", t: "目を開ける。薄明かりが、さっきと同じ窓にある。" }
     ] : [
       // まだ浅く戻った者：失敗ではない、ここから先は別の周回で。
-      { who: "cold", t: "核へは、まだ降りられない。" },
-      { who: "n", t: "認識が満ちていない——けれど、それは失敗じゃない。" },
-      { who: "self", t: "あなたは光のほうへ浮上する。視たものを、抱えたまま。" }
+      { who: "cold", t: "足もとに手を伸ばす。底には、まだ指が届かない。" },
+      { who: "n", t: "頭の上で床板がひとつ鳴る。いつも椅子を引く場所だ。" },
+      { who: "self", t: "その音のほうへ浮かぶ。膝に薄明かりが落ちて、ようやく目を開けた。" }
     ];
     const memory = state.keepsake && state.keepsake.cycle === state.cycle ? state.keepsake : null;
     const outcome = attuned ? (sank ? DATA.edge.sankLines : DATA.edge.heldLines) : SURFACE_LINES;
@@ -3187,7 +3206,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e68", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e69", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3206,7 +3225,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e68", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e69", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3313,7 +3332,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e68", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e69", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

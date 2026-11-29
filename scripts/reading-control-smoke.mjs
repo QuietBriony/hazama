@@ -35,7 +35,7 @@ for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", 
   context.follow.stick();
   assert.equal(sceneEl.scrollTop, 500, "the reader can scroll back as soon as the reply appears");
 }
-const names = ["clearReadingControl", "armReadingControl", "readingAction", "syncReadingControl", "readScene", "showReadingPlace", "arrivalOpening", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
+const names = ["clearReadingControl", "armReadingControl", "readingAction", "syncReadingControl", "readScene", "showReadingPlace", "arrivalOpening", "shoreChoices", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
 const production = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
   assert.ok(match, `production ${name} exists`);
@@ -164,11 +164,17 @@ for (const reduced of [false, true]) {
   const h = harness(); h.state.cycle = 1; h.context.renderNode("zero"); h.scene.click(); h.advance(30000);
   assert.deepEqual(h.choices, ["normal"], "existing replay scene-tap shortcut remains available");
 }
-for (const [recognition, wagered, phrase] of [[6, true, "核の外周へ届いた"], [6, false, "届かなかったのではない"], [0, false, "今の認識では"]]) {
+for (const [recognition, wagered, paths, phrase, sceneLine] of [
+  [6, true, 1, "核の外周へ届いた", "first line"],
+  [6, false, 4, "届かなかったのではない", "もう一段ぶんの足場"],
+  [0, false, 4, "今の認識では", "床板がひとつ鳴る"],
+  [0, false, 1, "今の認識では", "肩をすぼめて"]
+]) {
   for (const reduced of [false, true]) {
-    const h = harness(reduced); h.state.attunement = recognition; h.state.wagered = wagered; h.state.activeTrunk = "soma";
+    const h = harness(reduced); h.state.attunement = recognition; h.state.wagered = wagered; h.state.returnPaths = paths; h.state.activeTrunk = "soma";
     h.context.renderEdge(); h.advance(100); h.button.click(); h.advance(30000);
     assert.deepEqual(h.choices, ["edge"], "ending record is rendered exactly once");
+    assert.ok(h.scene.children.some(p => p.classList.contains("hz-line") && p.textContent.includes(sceneLine)), "the visible ending fits the available path");
     assert.ok(h.scene.textContent.includes(phrase), "ending distinguishes reaching, choosing to return, and not reaching");
     assert.ok(h.scene.textContent.includes("身体の道"), "reflection matches the selected trunk");
     assert.equal(h.scene.querySelectorAll(".hz-edge-record").length, 1);
@@ -256,7 +262,8 @@ for (const [from, to, deep, quiet] of [
   ["E_reso", "H_reso", /虫が乾いた石へ/, /虫が私の靴に乗る/],
   ["H_reso", "M_reso", /踵がゆっくり/, /石を二つ/],
   ["M_reso", "S_reso", /ひと口飲む/, /湯気が、幹の向こう/],
-  ["S_reso", "Y_reso", /最後の一字/, /コップを返した/]
+  ["S_reso", "Y_reso", /最後の一字/, /コップを返した/],
+  ["Y_reso", "Z", /指をほどいても/, /水がもう一度/]
 ]) {
   for (const loop of [0, 1]) {
     for (const choice of story.nodes[from].choices.filter(c => c.kind === "descend")) {

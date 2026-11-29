@@ -142,6 +142,35 @@ for (const id of ["J", "J_soma", "E_reso", "E_casc", "E_other"]) {
 }
 assert.equal(endings.size, 11);
 assert.equal(openings.size, 11);
+// At the shore the water recalls the grate action and the cup recalls the later rim action.
+const shoreSource = source.match(/  function shoreChoices\(choices, arrival\) \{[\s\S]*?\n  \}/)?.[0];
+assert.ok(shoreSource);
+vm.runInContext(shoreSource, sandbox);
+const shore = story.nodes.Y_reso.choices;
+const unchanged = JSON.stringify(shore);
+for (const grate of story.nodes.E_reso.choices) {
+  for (const rim of story.nodes.S_reso.choices) {
+    for (const cup of [false, true]) {
+      Object.assign(state, { id: "E_reso", cycle: 2, keepsake: null });
+      run(grate);
+      const water = state.keepsake;
+      const options = sandbox.shoreChoices(shore, { from: "S_reso", kind: rim.kind, deep: !!rim.deep });
+      assert.equal(state.keepsake, water, "seeing the cup option does not commit it");
+      const choice = options.find(c => !!c.deep === cup);
+      assert.ok(translations[choice.t]);
+      state.id = "Y_reso"; run(choice);
+      if (cup) {
+        assert.match(state.keepsake.ending, rim.deep ? /八つの名/ : /取っ手/);
+        assert.match(state.keepsake.next, rim.deep ? /あの一字/ : /手渡し/);
+        assert.ok(translations[state.keepsake.ending] && translations[state.keepsake.next]);
+      } else {
+        assert.equal(state.keepsake, water, "both original grate choices survive at the water exit");
+      }
+    }
+  }
+}
+assert.equal(JSON.stringify(shore), unchanged, "a later reader gets the original choices");
+
 assert.ok(source.includes('Audio.respond("recognition");'), "echo recognition is wired");
 assert.ok(!/import\s|fetch\(|localStorage|sessionStorage|\.mp3|\.wav/.test(
   source.slice(source.indexOf("  const Audio = (() => {"), source.indexOf("\n  // ---------- 手続き的曼荼羅"))),
