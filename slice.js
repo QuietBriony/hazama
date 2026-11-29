@@ -815,6 +815,25 @@
     }
   };
 
+  function crossroadsSign(choices, cycle, visits) {
+    const unread = choices.filter(c => (c.minCycle || 0) <= cycle && !visits[c.to]);
+    const path = unread.find(c => c.minCycle === cycle) || unread[0];
+    switch (path?.to) {
+      case "B":
+        return { returning: "あの線が、まだ月まで続いている。", fork: "月の縁まで、細い線が通っている。指一本なら乗せられそうだ。" };
+      case "B_soma":
+        return { returning: "床石の冷たさが、まだ足裏に残っている。", fork: "手を開く。足裏から、床の冷たさがゆっくり上ってくる。" };
+      case "B_reso":
+        return { returning: "石を打つ水音が、零章のほうから聞こえる。", fork: "石を打つ水音。耳を澄ますと、月の割れ目の奥でもう一滴、鳴った。" };
+      case "B_casc":
+        return { returning: "零章のほうで、砂がこぼれる音がした。", fork: "足もとに細いひびがある。砂のこぼれる音だけが、先に下りていった。" };
+      case "B_other":
+        return { returning: "零章の灯りの下で、影が二つに分かれた。", fork: "灯りの下で足を止める。私の影の片方だけが、もう半歩進んだ。" };
+      default:
+        return { returning: "あの岐路が浮かぶ。今度は、どこで手を離そう。", fork: "どの道にも覚えがある。手を伸ばす。今度は、どこで手を離そう。" };
+    }
+  }
+
   // 初回は導入用の表示、周回/再訪では原文と変奏を組み合わせる。
   function applyCycle(id, base) {
     const visits = state.visits[id] || 1;
@@ -838,6 +857,9 @@
       if (state.visits.B_soma && state.visits.B) opening = "月の割れ目を覚えている。足裏にも、前に沈めた重さが残っている。どちらの道も、ここからだった。";
       else if (state.visits.B_soma) opening = "声へ顔を向けるより先に、足裏が冷える。前に沈めた重さが、まだここにある。";
       lines[0] = { ...lines[0], t: opening };
+    }
+    if (id === "A" && state.cycle > 0) {
+      lines[3] = { ...lines[3], t: crossroadsSign(base.choices, state.cycle, state.visits).fork };
     }
     if (id === "C" && visits > 1) {
       lines[1] = { ...lines[1], t: "戸が鳴る前に、私の指が膝を二度叩いた。ひと呼吸おいて、最後の一度だけは、戸と膝が一緒に鳴った。" };
@@ -1159,6 +1181,15 @@
   // 直前に選んだ行為を次の場面の出だしへ返す。身体の道は初回用の応答。
   // 1段落を置換する表示素材。進行・seed・保存には触れず、別経路へは持ち越さない。
   function arrivalOpening(from, to, deep, firstVisit) {
+    if (from === "B_reso" && to === "E_reso") {
+      return deep
+        ? "葉を押さえた指先に、細い格子の跡がついた。水は私の指を避けて、両側にたまっていく。"
+        : "踵を離れた水が、爪先に戻ってきた。下流で葉が一枚、格子を塞いでいる。";
+    }
+    if (from === "E_reso" && to === "H_reso") {
+      return deep ? "葉の端を指で浮かす。格子の向こうに細い流れができた。虫が乾いた石へ渡っていく。その先で、木の根が濡れた。"
+        : "踵まで水が来た。虫が私の靴に乗る。向こう岸はまだ乾いているのに、木立から雨の匂いがした。";
+    }
     if (from === "B" && to === "C") {
       return deep
         ? "割れた月を覗くと、細い隙間に昔の家の玄関が見えた。気づけば上がり口に裸足で立っている。鍵が、ずいぶん高い。"
@@ -1468,6 +1499,9 @@
         const vr = mulberry32((hashStr("hazama:world") ^ hashStr("label:" + state.id + ">" + c.to + (c.deep ? "+" : "") + ":" + state.cycle) ^ 0x1abe15) >>> 0);  // E38: 周回錨（transient 非依存）
         const pick = pickR(vr, [null].concat(varia));
         if (pick) { lead = pick.t || lead; sub = (pick.sub !== undefined) ? pick.sub : sub; }
+      }
+      if (state.id === "reborn" && c.to === "zero") {
+        sub = crossroadsSign(DATA.nodes.A.choices, state.cycle + 1, state.visits).returning;
       }
       // E56: 戻り道を実際に消費するかの述語を1つに＝choose は close かつ残>0 で −1、resolveResist は retreat を
       //   観測者<DEEP_LOCK かつ残>0 のときだけ −1（深部ロック／残0 は消費せず failTo へ落ちる）。表示だけ揃え、進行値は不変。
@@ -1903,7 +1937,7 @@
       return btn;
     };
     mk("descend", "縁から、もう一度沈む",
-      tr("視たものを抱えたまま、零章へ——周回が一つ深まる（{cycle}）", { cycle: state.cycle + 1 }), descendAgain);
+      crossroadsSign(DATA.nodes.A.choices, state.cycle + 1, state.visits).returning, descendAgain);
     mk("retreat", "すべて忘れる",
       "周回・認識・痕跡を消す。次は、初めてになる", forgetAll, true);
     // 縁カード: 結末サマリを画像で外へ（share か PNG 保存）。物語の選択ではないので chip として小さく。
@@ -3138,7 +3172,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e66", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e67", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3157,7 +3191,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e66", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e67", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3264,7 +3298,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e66", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e67", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

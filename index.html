@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e66" />
+  <link rel="stylesheet" href="slice.css?v=e67" />
 </head>
 <body data-phase="surface" data-backdrop="entry">
   <div class="hz-bg" aria-hidden="true">
@@ -110,7 +110,7 @@
       <label class="hz-language" for="gate-language">Language / 言語
         <select id="gate-language" disabled><option value="ja">日本語</option><option value="en" disabled>English (trial)</option></select>
       </label>
-      <p id="language-note" class="hz-language-note" data-i18n hidden>英語では初回の身体の道を結末まで、構造の道を深度Dまで続けて読めます。その先や周回では日本語の場面もあります。言語は表紙で選べます。</p>
+      <p id="language-note" class="hz-language-note" data-i18n hidden>英語では身体の道と、二周目から開く流れの道を結末まで読めます。構造の道は初回の深度Dまで。ほかの道や周回の変奏には日本語もあります。</p>
       <button id="gate-enter" class="hz-gate-enter" type="button" aria-describedby="gate-note" disabled><span data-i18n>沈む</span></button>
       <div class="hz-gate-settings"><button id="settings-gate" class="hz-chip hz-chip-quiet" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" data-i18n disabled>読む・聴く設定</button></div>
       <p id="gate-note" class="hz-gate-note" role="status" aria-live="polite" data-i18n>深度を読み込み中…</p>
@@ -140,7 +140,7 @@
       </div>
       <p class="hz-settings-hint" data-i18n>音は「沈む」のあとに鳴ります。0%で無音です。小さな音量から試してください。</p>
       <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E66</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E67</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
@@ -175,8 +175,8 @@
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
     //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e66";
-      const RUNTIME_URL = "slice.js?v=e66";
+      const SW_URL = "sw.js?v=e67";
+      const RUNTIME_URL = "slice.js?v=e67";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;

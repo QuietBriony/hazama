@@ -38,7 +38,7 @@ assert.equal(L.text("まだ届かない（認識 {value}/{need}）", { value: 3,
 for (const id of pack.coveredNodes) {
   const node = data.nodes[id]; assert.ok(node, "catalog node exists: " + id);
   const fields = [node.title, ...node.lines.map(l => l.t), ...node.choices.flatMap(c => [c.t, c.sub].filter(Boolean))];
-  for (const field of fields) assert.ok(L.translated(field), "missing Body-path translation: " + id + ": " + field);
+  for (const field of fields) assert.ok(L.translated(field), "missing translation for covered node: " + id + ": " + field);
   for (const item of node.lines) {
     const output = L.line(item);
     assert.equal(output._lang, "en"); assert.equal(output.who, item.who);
@@ -59,6 +59,15 @@ for (const id of ["B_soma", "D_soma", "F_soma", "J_soma", "N_soma", "S_soma", "V
   assert.ok(!quiet.close, `${id}: quiet choice must not spend a way back`);
   assert.match(quiet.sub, /戻り道は減らない/, `${id}: subtitle must match its no-loss behavior`);
   assert.match(L.text(quiet.sub), /Ways back unchanged/, `${id}: English subtitle must match too`);
+}
+for (const id of ["B_reso", "E_reso", "H_reso", "M_reso", "S_reso", "Y_reso"]) {
+  assert.ok(L.covers(id));
+  const [deep, quiet] = data.nodes[id].choices;
+  assert.equal(deep.close, 1);
+  assert.equal(quiet.to, deep.to);
+  assert.ok(!quiet.close && !quiet.deep);
+  assert.match(L.text(deep.sub), /Ways back −1/);
+  assert.match(L.text(quiet.sub), /Ways back unchanged/);
 }
 // The first Structure descent must offer the same legible tradeoff. Later-loop
 // display variants must not conceal the unchanged path cost either.

@@ -577,7 +577,7 @@ assert(/JUNCTIONS\.has\(state\.id\)\s*&&\s*c\.kind === "surface"/.test(js), "E25
 has(js, 'p.id = "hz-hint-onboard"', "E25/E57 onboarding hint is described via the landing choice");
 
 // E26: design レビュー propose 反映＝replay 発見性/初◆グロス/浮上の音戻し/新幹 affordance。
-has(read("depths-shell.json"), "まだ開いていない降り方が", "E26 reborn promises unopened trunks (replay legibility)");
+assert(depths?.nodes?.reborn?.choices?.some(c => c.to === "zero"), "reborn keeps a direct route to the next fork");
 has(js, "ATTUNE_GLOSS_KEY", "E26 first-recognition gloss (one-time, own key)");
 has(js, "function attuneGlossHint", "E26 attune gloss hint");
 has(js, "Audio.update(0.16", "E26 surface pole reopens audio (音が戻る)");

@@ -7,6 +7,7 @@ import { localeSource } from "./reading-locale-smoke.mjs";
 
 const source = readFileSync(new URL("../slice.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../slice.css", import.meta.url), "utf8");
+const game = JSON.parse(readFileSync(new URL("../depths-shell.json", import.meta.url), "utf8"));
 const englishCatalog = JSON.parse(readFileSync(new URL("../locales/en.json", import.meta.url), "utf8"));
 const forgetGuard = source.match(/  const ForgetGuard = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/)?.[0];
 assert.ok(forgetGuard, "production forget confirmation must be available");
@@ -14,7 +15,7 @@ assert.ok(forgetGuard, "production forget confirmation must be available");
 const unlockMs = Number(source.match(/const REDUCED_UNLOCK_MS = (\d+);/)?.[1]);
 const deepLock = Number(source.match(/const DEEP_LOCK = (\d+);/)?.[1]);
 assert.ok(Number.isFinite(unlockMs) && Number.isFinite(deepLock), "production unlock/deep-lock constants must be extractable");
-const names = ["takesCycleDetour", "renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
+const names = ["crossroadsSign", "takesCycleDetour", "renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
 const junctions = source.match(/const JUNCTIONS = new Set\((\[[^\]]+\])\)/)[1];
 const renderers = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
@@ -69,7 +70,7 @@ function harness(reduced = false, dialogMode = "native") {
   if (dialogMode === "throws") dialog.showModal = () => { throw new Error("cannot show"); };
   const context = vm.createContext({
     document, choicesEl, sceneEl, REDUCED: reduced, REDUCED_UNLOCK_MS: unlockMs, DEEP_LOCK: deepLock, landFocus: true, revealToken: 0, $: () => dialog,
-    englishCatalog,
+    englishCatalog, DATA: game,
     window: { setTimeout(fn, delay = 0) { timers.set(++nextTimer, { fn, at: now + delay }); return nextTimer; } },
     state: { id: "B", cycle: 0, maxSink: 0, attunement: 0, observer: 1, returnPaths: 5, visits: { B: 1 }, legacy: { detoursSeen: [] } },
     JUNCTIONS: new Set(JSON.parse(junctions)), ATTUNE: { omegaThreshold: 6 }, CHOICE_VARIA: {}, ECHO_BANK: { B: "seen", C: "unseen", D: "unseen too" },
@@ -112,11 +113,23 @@ for (const cycle of [0, 1]) {
   h.node.choices = [
     { t: "structure", kind: "descend", to: "B" },
     { t: "body", kind: "surface", to: "B_soma" },
-    { t: "flow", kind: "descend", trunk: "reso", to: "B_reso" }
+    { t: "flow", kind: "descend", trunk: "reso", to: "B_reso" },
+    { t: "fracture", kind: "descend", trunk: "casc", to: "B_casc" }
   ];
   vm.runInContext("Locale.install(englishCatalog); Locale.select('en');", h.context);
   const tags = h.render("normal").map(b => b.querySelector(".hz-language-tag")?.textContent);
-  assert.deepEqual(tags, [cycle ? "Detour may include Japanese" : undefined, undefined, "Japanese text ahead"]);
+  assert.deepEqual(tags, [cycle ? "Detour may include Japanese" : undefined, undefined, undefined, "Japanese text ahead"]);
+}
+
+// Both ways of beginning another descent point at the same available path.
+for (const [cycle, visits, cue] of [[0, { B_soma: 1 }, /水音/],
+  [4, { B: 1, B_soma: 1, B_reso: 1, B_casc: 1, B_other: 1 }, /手を離/]]) {
+  const h = harness(true);
+  Object.assign(h.context.state, { id: "reborn", cycle, visits });
+  h.node.choices = game.nodes.reborn.choices;
+  const direct = h.render("normal")[0].querySelector(".sub").textContent;
+  assert.match(direct, cue);
+  assert.equal(h.render("edge")[0].querySelector(".sub").textContent, direct);
 }
 
 // Use the shipped fragments to exercise the last gate with an older spiral.
