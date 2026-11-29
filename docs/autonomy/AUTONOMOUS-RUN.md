@@ -32,11 +32,22 @@ node scripts/hazama-check.mjs
 
 ## 3. タスク選択
 
-BACKLOG から、この session で完了できる item を 1 つ選ぶ。
+BACKLOG の現在の重点と根拠を読み、全体の体験・完成を最も妨げている問題から
+この session で判定できる変更または検証を1つ選ぶ。着手前に次の3点を短く示す。
+
+1. どこで体験・提供が止まるか。既知の不具合、試遊結果、未検証の仮説を区別する。
+2. 何を変えると、なぜ良くなるか。既存の本編の場面・操作・提供経路に結び付ける。
+3. 何を見て効果を判断するか。変更前との比較、悪化しては困る点、今回の終了条件を決める。
+
+再現する起動不能・進行不能・記憶破損は先に扱う。それ以外は、影響の大きさ・根拠の確かさ・
+検証までの手間で選ぶ。根拠が薄いときは小さな比較から始め、未確認の効果を数値化して順位を飾らない。
+文書・試作の件数を進捗にせず、本編への判断が進んだかを確かめる。
 
 - `human-gate: yes` は agent だけで done にしない。実装、検証準備、メモ作成まで。
 - `scope: runtime` は小さく。public contract や storage 変更は事前確認。
 - 並列時は write scope が完全に分かれる item だけ。
+- human gate待ちでも、agentで可能な通し試遊、再現、比較候補の準備は進める。
+  人間の評価を代行したことにはせず、追加の根拠なしに試作の横展開を続けない。
 
 ## 4. Claim
 
@@ -63,6 +74,10 @@ node scripts/hazama-check.mjs
 
 必要に応じて in-app browser か実機で確認:
 
+変更箇所単体に加えて、その直前から結果が返るまでの流れを見る。
+比較は言語・経路・記憶状態・画面条件を揃え、観測結果と解釈を分ける。
+確認範囲は変更の影響に合わせ、問題がないのに無関係な検証を繰り返さない。
+
 - fresh start -> 「沈む」 -> 零章
 - 構造読みで認識◆が育つ / 表層読みで別の筋へ逸れる
 - 縁の二極（深度Ω 到達 ⇄ 浮上）と「もう一度沈む / すべて忘れる」
@@ -76,7 +91,9 @@ node scripts/hazama-check.mjs
 - 完了 item は `BACKLOG.md` の `Done` へ移す
 - 新しく見つけた課題は BACKLOG に追加
 - `SESSION-LEDGER.md` に最新エントリを先頭へ追記
-- final では変更、検証、残件だけを短く報告
+- 採用・修正・保留・撤回の判断と、根拠・全体への効果・副作用・未確認事項を短く記録する
+- 効果未確認の実装は候補のまま扱い、次の最優先を観測結果に応じて更新する
+- final では全体の何が良くなったか、根拠、残件と次の最優先を短く報告
 
 ## Copy Prompt
 
@@ -88,10 +105,10 @@ Hazama の自律ランを 1 回回して。起点は C:\workspace\hazama
 手順は docs/autonomy/AUTONOMOUS-RUN.md に従う:
 1. STACK-INDEX / SESSION-LEDGER 最新 / BACKLOG / AGENTS.md を読む
 2. node scripts/hazama-check.mjs で baseline を確認
-3. BACKLOG 上位から、この session で完了できる item を 1 つ選ぶ
+3. BACKLOG の現在の重点から、全体を妨げる問題・変更仮説・確かめ方を示し、1つに絞る
 4. Hazama の hard rules 内で実行する
 5. node scripts/hazama-check.mjs を再確認
-6. BACKLOG と SESSION-LEDGER を更新し、変更と次タスクを報告する
+6. BACKLOG と SESSION-LEDGER に効果の根拠と採否を記録し、次の最優先を報告する
 
 音は内製 Audio。raw input、音源、依存、GitHub Actions は追加しない。
 ```

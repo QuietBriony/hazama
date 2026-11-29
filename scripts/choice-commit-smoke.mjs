@@ -104,6 +104,28 @@ function harness(reduced = false, dialogMode = "native") {
   return { context, choicesEl, document, dialog, actions, node, render, advance };
 }
 
+// Use the shipped fragments to exercise the last gate with an older spiral.
+const bank = vm.runInNewContext("(" + source.match(/const ECHO_BANK = (\{[\s\S]*?\n  \});/)[1] + ")");
+for (const current of ["J", "J_soma", "N_soma", "H_reso", "S_reso", "E_casc", "S_casc", "E_other", "M_other"]) {
+  for (const result of [true, false, null]) {
+    const h = harness(true);
+    h.context.ECHO_BANK = bank;
+    h.context.descentEchoes = new Set([current]);
+    h.context.state.visits = { A: 1, [current]: 1, B: 2 };
+    h.context.state.legacy.detoursSeen = ["det_bedrock"];
+    h.context.renderEchoChoices(h.node, "Z"); h.advance(1000);
+    const buttons = h.choicesEl.querySelectorAll(".hz-choice");
+    const labels = buttons.map(b => b.querySelector(".lead").textContent);
+    const correct = labels.indexOf("『" + bank[current] + "』");
+    assert.ok(correct >= 0, "this descent takes precedence over older memories");
+    assert.equal(new Set(labels).size, 4);
+    for (const past of ["A", "B", "det_bedrock"]) assert.ok(!labels.includes("『" + bank[past] + "』"));
+    const target = result === null ? 3 : result ? correct : (correct + 1) % 3;
+    buttons[target].click();
+    assert.deepEqual(h.actions, [result]);
+  }
+}
+
 // A depleted path cannot be spent again; the promise on the button must agree
 // with the actual floor-at-zero rule in both available display languages.
 for (const language of ["ja", "en"]) {
@@ -150,7 +172,7 @@ for (const [observer, paths, expectJa, expectEn] of [
   for (const language of ["ja", "en"]) {
     const h = harness();
     h.context.state.id = "zero"; h.context.state.observer = observer; h.context.state.returnPaths = paths;
-    h.node.choices = [{ t: "応えず、デバイスを伏せる", sub: "返事をしなくても、戻り道 −1", kind: "retreat", to: "zero_hold" }];
+    h.node.choices = [{ t: "答えず、掌で明かりを覆う", sub: "返事をしなくても、戻り道 −1", kind: "retreat", to: "zero_hold" }];
     if (language === "en") vm.runInContext("Locale.install(englishCatalog); Locale.select('en');", h.context);
     const [retreat] = h.render("normal");
     const sub = retreat.querySelector(".sub").textContent;
