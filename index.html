@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e60" />
+  <link rel="stylesheet" href="slice.css?v=e65" />
 </head>
 <body data-phase="surface" data-backdrop="entry">
   <div class="hz-bg" aria-hidden="true">
@@ -46,6 +46,10 @@
     <img class="hz-stage" data-stage="bottom"   alt="" aria-hidden="true" decoding="async" fetchpriority="low" />
     <img class="hz-stage" data-stage="surfaced" alt="" aria-hidden="true" decoding="async" fetchpriority="low" />
     <img class="hz-stage" data-stage="omega"    alt="" aria-hidden="true" decoding="async" fetchpriority="low" />
+    <img class="hz-story-art" data-scene-art="water" data-src="assets/hazama-body-water-e57.webp" alt="" hidden decoding="async" fetchpriority="low" />
+    <img class="hz-story-art" data-scene-art="ember" data-src="assets/hazama-body-ember-e57.webp" alt="" hidden decoding="async" fetchpriority="low" />
+    <img class="hz-story-art" data-scene-art="park-gate" data-src="assets/hazama-park-gate-e62.webp" alt="" hidden decoding="async" fetchpriority="low" />
+    <img class="hz-story-art" data-scene-art="park-seat" data-src="assets/hazama-park-seat-e62.webp" alt="" hidden decoding="async" fetchpriority="low" />
     <!-- 反転重森ガーデン（R6）：深く潜るほど"世界の輪郭が溶け"、サイバーパンク×重森三玲の
          枯山水（砂紋/石組/市松苔）が色相反転（自然色を180°反転＝不気味）して progressive に露出する。
          構図は分岐エンジンの信号（周回/到達深度/弾かれ履歴/ランク）= worldSeed で再生成。
@@ -135,7 +139,7 @@
       </div>
       <p class="hz-settings-hint" data-i18n>音は「沈む」のあとに鳴ります。0%で無音です。小さな音量から試してください。</p>
       <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E60</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E65</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
@@ -170,8 +174,8 @@
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
     //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e60";
-      const RUNTIME_URL = "slice.js?v=e60";
+      const SW_URL = "sw.js?v=e65";
+      const RUNTIME_URL = "slice.js?v=e65";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;

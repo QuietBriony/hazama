@@ -248,6 +248,39 @@ body[data-backdrop="outer"] .hz-stage[data-stage="bottom"] {
   transform: translateY(-1.2%) scale(1.08);
 }
 body[data-backdrop="threshold"] .hz-stage[data-stage="omega"] { object-position: calc(54% + var(--cycle-pan, 0%)) 52%; }
+/* E57: 水底→火を同じ場所の出来事として見せる。背景は静止、切替時だけフェード。
+   読む前の小景は本文と一緒にスクロールするので、固定の読書領域を狭めない。 */
+body[data-scene="water"] { --scene-picture: url("assets/hazama-body-water-e57.webp"); --scene-crop: 50% 82%; }
+body[data-scene="ember"] { --scene-picture: url("assets/hazama-body-ember-e57.webp"); --scene-crop: 44% 46%; }
+body[data-scene="park-gate"] { --scene-picture: url("assets/hazama-park-gate-e62.webp"); --scene-crop: 50% 43%; }
+body[data-scene="park-seat"] { --scene-picture: url("assets/hazama-park-seat-e62.webp"); --scene-crop: 50% 57%; }
+.hz-story-art {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: 50% 50%; pointer-events: none;
+  opacity: 0; filter: brightness(0.85) saturate(0.82);
+  transition: opacity 1.8s ease;
+}
+.hz-story-art[data-scene-art="ember"] { object-position: 44% 50%; }
+body:not(.surfaced):not(.omega)[data-scene="water"] .hz-story-art[data-scene-art="water"],
+body:not(.surfaced):not(.omega)[data-scene="ember"] .hz-story-art[data-scene-art="ember"],
+body:not(.surfaced):not(.omega)[data-scene="park-gate"] .hz-story-art[data-scene-art="park-gate"],
+body:not(.surfaced):not(.omega)[data-scene="park-seat"] .hz-story-art[data-scene-art="park-seat"] { opacity: 0.82; }
+body.scene-art-ready:not(.surfaced):not(.omega) .hz-bg-garden { opacity: 0.08 !important; }
+body.scene-art-ready:not(.surfaced):not(.omega) :is(.hz-bg-mandala, .hz-bg-grid) { opacity: 0.06; }
+body.scene-art-ready:not(.reading-comfort):not(.surfaced):not(.omega) .hz-scene {
+  padding-top: 0;
+  background: linear-gradient(90deg, rgba(3,6,12,0.88), rgba(3,6,12,0.80));
+}
+body.scene-art-ready:not(.reading-comfort):not(.surfaced):not(.omega) .hz-scene::before {
+  flex: 0 0 clamp(108px, 17vh, 160px); margin-top: 0;
+  background: var(--scene-picture) var(--scene-crop) / cover no-repeat;
+  -webkit-mask-image: linear-gradient(#000 65%, transparent);
+  mask-image: linear-gradient(#000 65%, transparent);
+}
+@media (max-height: 640px) {
+  /* 小画面＋文字拡大でも本文が先に見える。背景の絵は残す。 */
+  body.scene-art-ready .hz-scene::before { display: none; }
+}
 /* 終端：担当 stage のみ現れ、base と他 stage は退場（深度規則は上の :not() ガードで既に不一致）。
    終端 stage は --sink 式に依存しない固定 filter（E32）。E55 で通常時の式が明るくなり（sink=1 で brightness .60）、
    いまは終端のほうが一段暗い（surfaced .50／omega .52・hue-rotate なし）。値の是非は実機の目（human-gate）。 */
@@ -403,7 +436,9 @@ body.omega    .hz-stage[data-stage="omega"] {
   text-wrap: pretty;
   color: var(--ink-dim); font-size: 0.74rem; letter-spacing: 0.04em;
 }
-#reveal-now { flex: 0 0 auto; }
+#reveal-now { flex: 0 0 auto; display: inline-block; }
+/* 操作名が短くなっても見出しの折り返しと本文の高さを安定させる。 */
+#reveal-now::after { content: attr(data-reveal-label); display: block; visibility: hidden; height: 0; }
 #reveal-now:disabled { opacity: 0.38; cursor: default; }
 .hz-edge-reflection { border-left: 2px solid var(--accent); padding-left: 1em; }
 .hz-edge-record { color: var(--ink-dim); font-size: 0.8rem; line-height: 1.9; }
@@ -627,8 +662,12 @@ html:lang(en) .hz-attune { text-orientation: mixed; }
   .hz-language { margin-top: 8px; }
   .hz-language-note { line-height: 1.45; margin-bottom: 10px; }
 }
-/* E57: 低い表示（横持ちスマホ 844×390・400% 拡大）で、固定部（択帯 ≤56dvh・footer・読書ツール）が高さを先に取り
-   本文 #scene が 0〜1 行に潰れる（WCAG 1.4.10）。本文の高さを確保し、全体を縦 scroll にする。520px 超は従来どおり。 */
+/* 短い縦画面は本文と三択を一緒に読める配分に。さらに低い横画面は下の縦スクロールを使う。 */
+@media (max-width: 480px) and (min-height: 521px) and (max-height: 640px) {
+  .hz-choices { max-height: 44dvh; gap: 6px; padding-block: 6px; }
+  .hz-choice { flex: 0 0 auto; min-height: 44px; padding: 8px 12px; }
+  .hz-choice .sub { margin-top: 2px; }
+}
 @media (max-height: 520px) {
   .hz-app { overflow-y: auto; }
   .hz-scene { flex: 0 0 auto; height: max(8.5em, 62dvh); padding-block: 8px; }
@@ -967,7 +1006,8 @@ body.reading-comfort :is(.hz-onboard, .hz-onboard-echo) { opacity: 1; }
 body.reading-comfort :is(.hz-bg-garden, .hz-bg-mandala, .hz-bg-grid, .hz-bg-abyss, .hz-bg-leak, .hz-glitch, .hz-vignette, .hz-scanline, .hz-grain, .hz-peel) { display: none !important; }
 body.reading-comfort .hz-bg::after { display: none; }
 body.reading-comfort .hz-bg,
-body.reading-comfort :is(.hz-bg-descent, .hz-stage, .hz-observer, .hz-attune, .hz-choice.newly) { animation: none !important; transition: none !important; }
+body.reading-comfort :is(.hz-bg-descent, .hz-stage, .hz-story-art, .hz-observer, .hz-attune, .hz-choice.newly) { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .hz-choice.chosen, .hz-choice.unchosen { transition: none; }
+  .hz-story-art { transition: none; }
 }

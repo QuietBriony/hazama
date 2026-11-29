@@ -84,6 +84,11 @@ for (const item of [...data.edge.sankLines, ...data.edge.heldLines]) assert.ok(L
 const echoBank = source.match(/  const ECHO_BANK = (\{[\s\S]*?\n  \});/)?.[1];
 const echo = vm.runInNewContext("(" + echoBank + ")");
 for (const phrase of Object.values(echo)) assert.ok(L.translated(phrase), "all true AND decoy fragments must be translated");
+const replies = vm.runInNewContext("(" + source.match(/const ECHO_REPLIES = (\{[\s\S]*?\n  \});/)[1] + ")");
+for (const [key, reply] of Object.entries(replies)) {
+  assert.ok(data.nodes[key] && echo[key], "a reply belongs to a playable memory");
+  assert.ok(L.translated(reply), "a recognized memory has an English reply");
+}
 // HTML parsing folds CRLF/CR to LF before textContent reaches Locale.select.
 // Match that boundary, not the platform-dependent bytes from a Git checkout.
 const staticTexts = (input) => [...input.replace(/\r\n?/g, "\n")
@@ -131,8 +136,8 @@ assert.equal(activeNote.hidden, false, "catalog failure is visible even in Japan
 assert.match(activeNote.textContent, /English unavailable/, "catalog failure explains the fallback");
 context.$ = () => note;
 L.select("en");
-L.notice([{ _lang: "ja" }]); assert.match(note.textContent, /untranslated Japanese/);
-L.notice([{ _lang: "en" }]); assert.doesNotMatch(note.textContent, /untranslated/);
+L.notice([{ _lang: "ja" }]); assert.equal(note.hidden, false); assert.match(note.textContent, /untranslated Japanese/);
+L.notice([{ _lang: "en" }]); assert.equal(note.hidden, true);
 L.select("ja"); assert.equal(button.textContent, "沈む");
 L.notice([]); assert.equal(note.hidden, true);
 const originalLine = data.nodes.zero.lines[0];

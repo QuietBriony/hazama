@@ -65,3 +65,56 @@ for (const cycle of [0, 1, 2, 12]) {
   assert.equal(stages[3].src, "assets/hazama-descent-omega.webp", "a superseded deferred swap stays inert");
 }
 console.log("entry-visual smoke PASS (adopted art, finite motion, opt-outs, offline, cycle-safe entry/stages)");
+
+// Story art is selected by place, not accumulated pressure. It must leave every
+// other route/ending alone and remain available when the installed app is offline.
+const scenePicker = js.match(/function storySceneFor\(id, visits\) \{[\s\S]*?\n  \}/)?.[0];
+assert(scenePicker);
+const sceneFor = vm.runInNewContext(`(${scenePicker})`);
+const nodes = JSON.parse(readFileSync("depths-shell.json", "utf8")).nodes;
+for (const id of Object.keys(nodes)) {
+  const fixed = { J_soma: "water", N_soma: "ember" };
+  assert.equal(sceneFor(id, 1), id === "J" ? "park-gate" : fixed[id] || "");
+  assert.equal(sceneFor(id, 2), id === "J" ? "park-seat" : fixed[id] || "");
+}
+assert.equal(sceneFor(undefined), "", "initial atmosphere has no story art");
+assert(js.includes("document.body.dataset.scene = storySceneFor(state.id, state.visits[state.id])"));
+const bodyBytes = [], parkBytes = [];
+for (const scene of ["water", "ember", "park-gate", "park-seat"]) {
+  const park = scene.startsWith("park-");
+  const file = park ? `assets/hazama-${scene}-e62.webp` : `assets/hazama-body-${scene}-e57.webp`;
+  const image = readFileSync(file);
+  (park ? parkBytes : bodyBytes).push(image.length);
+  assert.equal(image.toString("ascii", 0, 4), "RIFF");
+  assert.equal(image.toString("ascii", 8, 12), "WEBP");
+  assert(sw.includes(`"${file}"`) && html.includes(`data-src="${file}"`) && !html.includes(` src="${file}"`));
+  assert(css.includes(`body:not(.surfaced):not(.omega)[data-scene="${scene}"]`), "endings override story art");
+}
+assert(bodyBytes[0] + bodyBytes[1] < 500000, "the two body illustrations together stay below 500 KB");
+assert(parkBytes[0] + parkBytes[1] < 250000, "both views of the park stay below 250 KB together");
+assert(css.includes(".hz-story-art { transition: none; }"), "reduced motion keeps the art still");
+const syncArt = js.match(/function syncStoryArt\(\) \{[\s\S]*?\n  \}/)?.[0];
+assert(syncArt);
+const imageStates = [
+  { dataset: { sceneArt: "water", src: "water.webp" }, hasAttribute() { return !!this.src; }, complete: true, naturalWidth: 1536 },
+  { dataset: { sceneArt: "ember", src: "ember.webp" }, hasAttribute() { return !!this.src; }, complete: false, naturalWidth: 0 }
+];
+let ready;
+const body = { dataset: { scene: "ember" }, classList: { toggle: (name, value) => { ready = value; } } };
+const artContext = vm.createContext({ document: { body, querySelectorAll: () => imageStates } });
+vm.runInContext(`${syncArt}; syncStoryArt();`, artContext);
+assert.equal(imageStates[1].src, "ember.webp", "entering the scene requests its illustration");
+assert.equal(imageStates[0].src, undefined, "other scenes do not request an illustration");
+assert.equal(ready, false, "a different loaded image cannot open this scene's vignette");
+assert.equal(imageStates[1].hidden, true, "pending and broken images stay hidden");
+imageStates[1].complete = true;
+vm.runInContext("syncStoryArt();", artContext);
+assert.equal(ready, false, "failed image keeps the existing background and reading space");
+imageStates[1].naturalWidth = 1536;
+vm.runInContext("syncStoryArt();", artContext);
+assert.equal(ready, true, "late load opens this scene's art");
+assert.equal(imageStates[1].hidden, false);
+body.dataset.scene = "";
+vm.runInContext("syncStoryArt();", artContext);
+assert.equal(ready, false, "leaving the scene removes the vignette");
+console.log("story art smoke PASS (park visits, route isolation, offline assets, image budgets, ending/motion guards)");

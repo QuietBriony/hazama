@@ -262,7 +262,7 @@ has(css, ".hz-choice.descend:hover", "E14 descend hover keeps the iron-rust kind
 has(css, ".hz-choice.surface:hover", "E14 surface hover keeps the red dashed kind color");
 // E14: 縁カード以外でも Q/Z のエコー門が文面で差分化（Z は外殻最終の質感）。
 has(js, '外殻の最果て', "E14 echo gate Z intro line");
-has(js, '目を閉じ、Ωへ', "E14 echo gate Z skip label");
+has(js, '目を閉じ、外殻に手を置く', "Z skip stays at the shell for its next choice");
 // E14: chip タッチターゲット 44px（min-height）。
 has(css, "min-height: 44px", "E14 chip 44px touch target");
 // E14: onboard タイポ漂泊是正＝合成斜体回避（normal）＋ palt。
