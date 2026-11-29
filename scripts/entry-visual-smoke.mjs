@@ -73,7 +73,7 @@ assert(scenePicker);
 const sceneFor = vm.runInNewContext(`(${scenePicker})`);
 const nodes = JSON.parse(readFileSync("depths-shell.json", "utf8")).nodes;
 for (const id of Object.keys(nodes)) {
-  const fixed = { C: "rain-door", J_soma: "water", N_soma: "ember" };
+  const fixed = { C: "rain-door", M_reso: "rain-cup", J_soma: "water", N_soma: "ember" };
   assert.equal(sceneFor(id, 1), id === "J" ? "park-gate" : fixed[id] || "");
   assert.equal(sceneFor(id, 2), id === "J" ? "park-seat" : fixed[id] || "");
 }
@@ -82,6 +82,7 @@ assert(js.includes("document.body.dataset.scene = storySceneFor(state.id, state.
 const images = {
   water: "assets/hazama-body-water-e57.webp", ember: "assets/hazama-body-ember-e57.webp",
   "park-gate": "assets/hazama-park-gate-e62.webp", "park-seat": "assets/hazama-park-seat-e62.webp",
+  "rain-cup": "assets/hazama-rain-cup-e68.webp",
   "rain-door": "assets/hazama-rain-door-e66.webp"
 };
 const sizes = {};

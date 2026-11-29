@@ -669,8 +669,8 @@
     // 一本道の途中にも、その道を通った人だけが覚えているものがある。
     J_soma: "水底の一粒から「あとで、話そう」と声がした",
     N_soma: "指先の痛みが引いても、くぼみの火は消えない",
-    H_reso: "森と気候が、ひとつの循環に見えてくる",
-    S_reso: "八つの面から見ると、流れの交点が光る",
+    H_reso: "晴れた空の下、一本の木にだけ雨が降る",
+    S_reso: "八つに割れた月の、継ぎ目が光る",
     E_casc: "外殻が凍ったあとも、奥の回路は動いている",
     S_casc: "砕けた欠片のあいだで、二人の関係だけが光る",
     E_other: "通らなかった筋を、別の私が通っていく",
@@ -749,8 +749,8 @@
     J: "手を離した今も、白い支柱の冷たさを指が覚えている。",
     J_soma: "『いまなら、話せる』。今度は、私の口が動いた。",
     N_soma: "握っていた手を開く。あの火から離れて、ここまで熱を運んできた。",
-    H_reso: "息を吐く。森で吸った空気に、雨の匂いが混じっている。",
-    S_reso: "目を閉じても、流れの交わるところだけが瞼の裏に残った。",
+    H_reso: "あの枝を離れても、手の甲に一滴ぶんの冷たさが残っている。",
+    S_reso: "目を閉じる。八つの月より先に、青い縁の欠けが浮かんだ。",
     E_casc: "冷えた殻に耳を当てる。まだ動いている。内側から、二度、音がした。",
     S_casc: "欠片をひとつずらす。隙間から、あなたの顔が見えた。",
     E_other: "通らなかった道から、私の靴音が追いついた。",
@@ -1092,6 +1092,7 @@
   function phaseFor(s) { return s < 0.18 ? "surface" : s < 0.45 ? "drift" : s < 0.75 ? "deep" : "bottom"; }
   function backdropFor(rank) { return rank < 2 ? "entry" : rank < 10 ? "drift" : rank < 18 ? "shell" : rank < 27 ? "outer" : "threshold"; }
   function storySceneFor(id, visits) {
+    if (id === "M_reso") return "rain-cup";
     if (id === "C") return "rain-door";
     if (id === "J") return visits > 1 ? "park-seat" : "park-gate";
     if (id === "J_soma") return "water";
@@ -1189,6 +1190,20 @@
     if (from === "E_reso" && to === "H_reso") {
       return deep ? "葉の端を指で浮かす。格子の向こうに細い流れができた。虫が乾いた石へ渡っていく。その先で、木の根が濡れた。"
         : "踵まで水が来た。虫が私の靴に乗る。向こう岸はまだ乾いているのに、木立から雨の匂いがした。";
+    }
+    if (from === "H_reso" && to === "M_reso") {
+      return deep
+        ? "枝を引く。雫がコップの底を鳴らした。幹の向こうで、背伸びをしていた踵がゆっくり土に下りた。"
+        : "白いコップがいったん引っ込む。石を二つ重ねる音。次に出てきたとき、コップは枝から落ちる雫の真下にあった。";
+    }
+    if (from === "M_reso" && to === "S_reso") {
+      return deep
+        ? "ひと口飲む。やっぱり冷たい。唇を離すと、私のつけた波が月を八枚に割った。"
+        : "ふう、と吹く。立つはずのない湯気が、幹の向こうへ流れていく。残った水に、八つの小さな月が揺れている。";
+    }
+    // Yの原文は、縁の字を読んだ場合。返した場合だけ、別れ際の一息を返す。
+    if (from === "S_reso" && to === "Y_reso" && !deep) {
+      return "欠けを自分に向けてコップを返した。手が離れる。暗がりで、誰かが一度だけ、ふう、と吹いた。";
     }
     if (from === "B" && to === "C") {
       return deep
@@ -3172,7 +3187,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e67", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e68", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3191,7 +3206,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e67", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e68", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3298,7 +3313,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e67", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e68", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
