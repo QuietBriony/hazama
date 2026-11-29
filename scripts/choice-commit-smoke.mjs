@@ -14,7 +14,8 @@ assert.ok(forgetGuard, "production forget confirmation must be available");
 const unlockMs = Number(source.match(/const REDUCED_UNLOCK_MS = (\d+);/)?.[1]);
 const deepLock = Number(source.match(/const DEEP_LOCK = (\d+);/)?.[1]);
 assert.ok(Number.isFinite(unlockMs) && Number.isFinite(deepLock), "production unlock/deep-lock constants must be extractable");
-const names = ["renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
+const names = ["takesCycleDetour", "renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
+const junctions = source.match(/const JUNCTIONS = new Set\((\[[^\]]+\])\)/)[1];
 const renderers = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
   assert.ok(match, `production ${name} must be available`);
@@ -71,7 +72,7 @@ function harness(reduced = false, dialogMode = "native") {
     englishCatalog,
     window: { setTimeout(fn, delay = 0) { timers.set(++nextTimer, { fn, at: now + delay }); return nextTimer; } },
     state: { id: "B", cycle: 0, maxSink: 0, attunement: 0, observer: 1, returnPaths: 5, visits: { B: 1 }, legacy: { detoursSeen: [] } },
-    ATTUNE: { omegaThreshold: 6 }, CHOICE_VARIA: {}, ECHO_BANK: { B: "seen", C: "unseen", D: "unseen too" },
+    JUNCTIONS: new Set(JSON.parse(junctions)), ATTUNE: { omegaThreshold: 6 }, CHOICE_VARIA: {}, ECHO_BANK: { B: "seen", C: "unseen", D: "unseen too" },
     isAttuned: () => false, orderedChoices: (node) => node.choices,
     onboardHint() {}, attuneGlossHint() {}, setBusy() {}, queueA11yState() {},
     Follow: { stick() {} }, worldSeed: () => 1, hashStr: () => 2, mulberry32: () => () => 0.5,
@@ -102,6 +103,20 @@ function harness(reduced = false, dialogMode = "native") {
     now = end;
   }
   return { context, choicesEl, document, dialog, actions, node, render, advance };
+}
+
+// English coverage follows the actual path out of A, including the repeat-only detour.
+for (const cycle of [0, 1]) {
+  const h = harness(true);
+  h.context.state.id = "A"; h.context.state.cycle = cycle;
+  h.node.choices = [
+    { t: "structure", kind: "descend", to: "B" },
+    { t: "body", kind: "surface", to: "B_soma" },
+    { t: "flow", kind: "descend", trunk: "reso", to: "B_reso" }
+  ];
+  vm.runInContext("Locale.install(englishCatalog); Locale.select('en');", h.context);
+  const tags = h.render("normal").map(b => b.querySelector(".hz-language-tag")?.textContent);
+  assert.deepEqual(tags, [cycle ? "Detour may include Japanese" : undefined, undefined, "Japanese text ahead"]);
 }
 
 // Use the shipped fragments to exercise the last gate with an older spiral.
@@ -148,7 +163,7 @@ for (const paths of [1, 0]) {
   const h = harness();
   h.context.state.id = "C";
   h.context.state.returnPaths = paths;
-  h.node.choices = [{ t: "記憶を閉じ、深度Bへ引き返す",
+  h.node.choices = [{ t: "戸から離れ、月の下へ戻る",
     sub: "まだ浅い。戻れる（戻り道 −1・沈下は残る）", kind: "retreat", to: "B", back: "B" }];
   const [retreat] = h.render("normal");
   const lead = retreat.querySelector(".lead").textContent;
@@ -158,7 +173,7 @@ for (const paths of [1, 0]) {
     assert.match(sub, /戻っても沈下は深まる/, "C: depleted retreat describes its actual consequence");
     assert.doesNotMatch(sub, /戻れる|−1/, "C: depleted retreat does not promise escape or a path loss");
   } else {
-    assert.match(lead, /深度Bへ引き返す/, "C: available retreat keeps the authored label");
+    assert.match(lead, /月の下へ戻る/, "C: available retreat keeps the authored label");
     assert.match(sub, /戻れる（戻り道 −1/, "C: available retreat keeps its true cost");
   }
 }
@@ -183,7 +198,7 @@ for (const [observer, paths, expectJa, expectEn] of [
 {
   const h = harness();
   h.context.state.id = "C"; h.context.state.observer = 18; h.context.state.returnPaths = 3;
-  h.node.choices = [{ t: "記憶を閉じ、深度Bへ引き返す",
+  h.node.choices = [{ t: "戸から離れ、月の下へ戻る",
     sub: "まだ浅い。戻れる（戻り道 −1・沈下は残る）", kind: "retreat", to: "B", back: "B" }];
   const [retreat] = h.render("normal");
   assert.match(retreat.querySelector(".lead").textContent, /引き返そうとする/, "C: deep-locked retreat is presented as an attempt");

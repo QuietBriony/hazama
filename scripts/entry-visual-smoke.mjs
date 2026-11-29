@@ -73,25 +73,28 @@ assert(scenePicker);
 const sceneFor = vm.runInNewContext(`(${scenePicker})`);
 const nodes = JSON.parse(readFileSync("depths-shell.json", "utf8")).nodes;
 for (const id of Object.keys(nodes)) {
-  const fixed = { J_soma: "water", N_soma: "ember" };
+  const fixed = { C: "rain-door", J_soma: "water", N_soma: "ember" };
   assert.equal(sceneFor(id, 1), id === "J" ? "park-gate" : fixed[id] || "");
   assert.equal(sceneFor(id, 2), id === "J" ? "park-seat" : fixed[id] || "");
 }
 assert.equal(sceneFor(undefined), "", "initial atmosphere has no story art");
 assert(js.includes("document.body.dataset.scene = storySceneFor(state.id, state.visits[state.id])"));
-const bodyBytes = [], parkBytes = [];
-for (const scene of ["water", "ember", "park-gate", "park-seat"]) {
-  const park = scene.startsWith("park-");
-  const file = park ? `assets/hazama-${scene}-e62.webp` : `assets/hazama-body-${scene}-e57.webp`;
+const images = {
+  water: "assets/hazama-body-water-e57.webp", ember: "assets/hazama-body-ember-e57.webp",
+  "park-gate": "assets/hazama-park-gate-e62.webp", "park-seat": "assets/hazama-park-seat-e62.webp",
+  "rain-door": "assets/hazama-rain-door-e66.webp"
+};
+const sizes = {};
+for (const [scene, file] of Object.entries(images)) {
   const image = readFileSync(file);
-  (park ? parkBytes : bodyBytes).push(image.length);
+  sizes[scene] = image.length;
   assert.equal(image.toString("ascii", 0, 4), "RIFF");
   assert.equal(image.toString("ascii", 8, 12), "WEBP");
   assert(sw.includes(`"${file}"`) && html.includes(`data-src="${file}"`) && !html.includes(` src="${file}"`));
   assert(css.includes(`body:not(.surfaced):not(.omega)[data-scene="${scene}"]`), "endings override story art");
 }
-assert(bodyBytes[0] + bodyBytes[1] < 500000, "the two body illustrations together stay below 500 KB");
-assert(parkBytes[0] + parkBytes[1] < 250000, "both views of the park stay below 250 KB together");
+assert(sizes.water + sizes.ember < 500000, "the two body illustrations together stay below 500 KB");
+assert(sizes["park-gate"] + sizes["park-seat"] < 250000, "both views of the park stay below 250 KB together");
 assert(css.includes(".hz-story-art { transition: none; }"), "reduced motion keeps the art still");
 const syncArt = js.match(/function syncStoryArt\(\) \{[\s\S]*?\n  \}/)?.[0];
 assert(syncArt);

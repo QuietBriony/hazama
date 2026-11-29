@@ -49,6 +49,12 @@ assert.ok(aggregate.includes("どちらの道も") && english[aggregate]);
 context.state.keepsake = null;
 assert.equal(context.applyCycle("A", data.nodes.A).lines[0].t, aggregate, "reloaded aggregate history does not claim a latest choice");
 for (const [loop, visits] of [[0, 1], [0, 2], [3, 1], [3, 2], [4, 9]]) {
+  context.state = { cycle: loop, visits: { C: visits } };
+  const door = context.applyCycle("C", data.nodes.C);
+  const knock = door.lines.filter(line => line.who !== "scrawl")[1].t;
+  assert.match(knock, visits > 1 ? /膝を二度/ : /戸を叩く音が二度/);
+  assert.ok(english[knock], "the knock can be recognized on either visit in English");
+  assert.deepEqual(door.choices, data.nodes.C.choices);
   context.state = { cycle: loop, visits: { J: visits } };
   const park = context.applyCycle("J", data.nodes.J);
   const authored = park.lines.filter(line => line.who !== "scrawl");

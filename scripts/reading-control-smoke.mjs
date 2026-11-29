@@ -248,16 +248,22 @@ for (const arrival of [null, { from: "B", kind: "descend", deep: true }, { from:
   assert.equal(h.scene.children[0].textContent, story.nodes.D_soma.lines[0].t, "later cycles retain their existing variation rules");
 }
 console.log("body-choice response smoke PASS (ten outcomes, reveal modes, no replay/leak/mutation, English coverage)");
-for (const loop of [0, 1]) {
-  for (const choice of story.nodes.J.choices.filter(c => c.kind === "descend")) {
-    const h = harness(true);
-    h.state.cycle = loop; h.context.DATA.nodes.K = story.nodes.K;
-    h.context.renderNode("K", { from: "J", kind: choice.kind, deep: choice.deep === true });
-    h.advance(60000);
-    const opening = h.scene.children[0].textContent;
-    assert.match(opening, choice.deep ? /声が柵を越える/ : /鎖の最後のひと鳴り/);
-    assert.ok(english[opening]);
-    assert.notEqual(opening, story.nodes.K.lines[0].t);
+for (const [from, to, deep, quiet] of [
+  ["J", "K", /声が柵を越える/, /鎖の最後のひと鳴り/],
+  ["B", "C", /割れた月を覗く/, /月から目を離す/],
+  ["C", "D", /その人の唇が動いて/, /あちらでも一歩/]
+]) {
+  for (const loop of [0, 1]) {
+    for (const choice of story.nodes[from].choices.filter(c => c.kind === "descend")) {
+      const h = harness(true);
+      h.state.cycle = loop; h.context.DATA.nodes[to] = story.nodes[to];
+      h.context.renderNode(to, { from, kind: choice.kind, deep: choice.deep === true });
+      h.advance(60000);
+      const opening = h.scene.children[0].textContent;
+      assert.match(opening, choice.deep ? deep : quiet);
+      assert.ok(english[opening]);
+      assert.notEqual(opening, story.nodes[to].lines[0].t);
+    }
   }
 }
 {
