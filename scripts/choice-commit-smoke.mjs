@@ -15,7 +15,7 @@ assert.ok(forgetGuard, "production forget confirmation must be available");
 const unlockMs = Number(source.match(/const REDUCED_UNLOCK_MS = (\d+);/)?.[1]);
 const deepLock = Number(source.match(/const DEEP_LOCK = (\d+);/)?.[1]);
 assert.ok(Number.isFinite(unlockMs) && Number.isFinite(deepLock), "production unlock/deep-lock constants must be extractable");
-const names = ["crossroadsSign", "takesCycleDetour", "renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
+const names = ["crossroadsSign", "nextNightHint", "takesCycleDetour", "renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
 const junctions = source.match(/const JUNCTIONS = new Set\((\[[^\]]+\])\)/)[1];
 const renderers = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
@@ -141,6 +141,18 @@ for (const [cycle, visits, cue] of [[0, { B_soma: 1 }, /水音/],
   const direct = h.render("normal")[0].querySelector(".sub").textContent;
   assert.match(direct, cue);
   assert.equal(h.render("edge")[0].querySelector(".sub").textContent, direct);
+}
+
+for (const covered of [false, true]) {
+  const h = harness(true);
+  Object.assign(h.context.state, { id: "reborn", waiting: { covered, asked: true } });
+  h.node.choices = game.nodes.reborn.choices;
+  const buttons = h.render("normal");
+  const hint = buttons[0].querySelector(".sub").textContent;
+  assert.match(hint, covered ? /応えたら/ : /隠したら/);
+  assert.match(buttons[1].querySelector(".sub").textContent, /まだ届かない/);
+  assert.match(buttons[2].querySelector(".sub").textContent, covered ? /迎えの手/ : /あの子の手/);
+  assert.equal(h.render("edge")[0].querySelector(".sub").textContent, hint);
 }
 
 // Use the shipped fragments to exercise the last gate with an older spiral.

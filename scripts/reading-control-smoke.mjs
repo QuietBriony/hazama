@@ -35,7 +35,7 @@ for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", 
   context.follow.stick();
   assert.equal(sceneEl.scrollTop, 500, "the reader can scroll back as soon as the reply appears");
 }
-const names = ["clearReadingControl", "armReadingControl", "readingAction", "syncReadingControl", "readScene", "showReadingPlace", "arrivalOpening", "shoreChoices", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
+const names = ["clearReadingControl", "armReadingControl", "readingAction", "syncReadingControl", "readScene", "showReadingPlace", "arrivalOpening", "shoreChoices", "waitingScene", "nextNightHint", "lastFootsteps", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
 const production = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
   assert.ok(match, `production ${name} exists`);
@@ -214,6 +214,48 @@ console.log("automatic full-text smoke PASS (normal, echo, ending)");
 // cannot silently repeat it or replace another scene's opening.
 const story = JSON.parse(readFileSync(new URL("../depths-shell.json", import.meta.url), "utf8"));
 const english = JSON.parse(readFileSync(new URL("../locales/en.json", import.meta.url), "utf8")).strings;
+// The opening choice is per descent. The question inherits the ordinary return
+// cost and cannot silently displace the memory chosen on the shore.
+for (const covered of [false, true]) {
+  for (const origin of ["Omega", "below"]) {
+    const h = harness(true);
+    const { context: c, state } = h;
+    const base = story.nodes[origin], original = JSON.stringify(story.nodes);
+    state.recollection = { clue: "the cup", scene: "rain-cup" };
+    c.waitingScene("A", story.nodes.A, { from: covered ? "zero_hold" : "zero" });
+    const threshold = c.waitingScene(origin, base);
+    const ask = threshold.choices.find(o => o.ask);
+    const { t, sub, ask: marker, ...cost } = ask;
+    assert.ok(marker && english[t] && english[sub]);
+    assert.deepEqual({ ...cost, t, sub }, { ...base.choices.find(o => o.to === "reborn"), t, sub });
+    assert.equal(threshold.choices.length, base.choices.length + 1);
+    assert.equal(threshold.lines[1].t === "the cup", origin === "Omega");
+    assert.equal(c.waitingScene("reborn", story.nodes.reborn, { from: origin }), story.nodes.reborn);
+    assert.ok(!state.waiting.asked, "just seeing the option does not commit the question");
+    const reunion = c.waitingScene("reborn", story.nodes.reborn, { from: origin, ask: true });
+    assert.ok(english[c.nextNightHint()]);
+    assert.equal(reunion.memoryScene, "rain-cup");
+    assert.match(reunion.lines[0].t, covered ? /隠して/ : /迎えに来る/);
+    assert.ok(reunion.lines.every(l => english[l.t]));
+    assert.equal(reunion.choices, story.nodes.reborn.choices);
+    for (const wager of [false, true]) {
+      state.wagered = wager;
+      state.attunement = 8;
+      state.keepsake = { cycle: state.cycle, ending: "shore" };
+      c.renderEdge(); h.advance(60000);
+      const last = c.lastFootsteps(wager, covered);
+      assert.ok(english[last]);
+      assert.equal(h.scene.children[0].textContent, "shore");
+      assert.equal(h.scene.children.filter(p => p.textContent === last).length, 1);
+    }
+    const next = c.waitingScene("zero", story.nodes.zero);
+    assert.ok(next.lines.every(l => english[l.t]) && english[next.choices[0].t] && english[next.choices[0].sub]);
+    assert.match(next.lines[2].t, covered ? /返事をして/ : /隠してみて/);
+    assert.equal(state.waiting, null);
+    assert.equal(c.waitingScene("zero", story.nodes.zero), story.nodes.zero);
+    assert.equal(JSON.stringify(story.nodes), original);
+  }
+}
 for (const from of ["zero", "zero_hold"]) {
   const h = harness(true);
   h.context.DATA.nodes.A = story.nodes.A;

@@ -110,7 +110,7 @@ const translations = JSON.parse(read("locales/en.json")).strings;
 const replies = new Set();
 for (const memory of memories) {
   assert.ok(data.nodes[memory.id], memory.id);
-  for (const key of ["label", "room", "voice", "reply", "answer", "covered"]) assert.ok(translations[memory[key]], memory[key]);
+  for (const key of ["label", "clue", "room", "voice", "reply", "answer", "covered"]) assert.ok(translations[memory[key]], memory[key]);
   context.state = { cycle: 2, visits: { zero: 3, A: 2, [memory.id]: 1 }, recollection: memory };
   const lines = context.applyCycle("zero", data.nodes.zero).lines.filter(l => l.who !== "scrawl");
   assert.ok(lines.every(l => translations[l.t] && !/通知|画面/.test(l.t)), "returning voices stay in the room in both languages");
