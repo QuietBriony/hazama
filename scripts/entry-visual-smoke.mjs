@@ -78,7 +78,7 @@ for (const id of Object.keys(nodes)) {
   assert.equal(sceneFor(id, 2), id === "J" ? "park-seat" : fixed[id] || "");
 }
 assert.equal(sceneFor(undefined), "", "initial atmosphere has no story art");
-assert(js.includes("document.body.dataset.scene = storySceneFor(state.id, state.visits[state.id])"));
+assert(js.includes("document.body.dataset.scene = node?.memoryScene || storySceneFor(state.id, state.visits[state.id])"));
 const images = {
   water: "assets/hazama-body-water-e57.webp", ember: "assets/hazama-body-ember-e57.webp",
   "park-gate": "assets/hazama-park-gate-e62.webp", "park-seat": "assets/hazama-park-seat-e62.webp",

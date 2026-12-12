@@ -101,7 +101,7 @@
   //   cycles=周回数, surfaceBounces=表層で弾かれた回数, detoursSeen=通った別の筋のid, maxRank=到達深度。
   // rejoin = 寄り道(detour)から本筋へ前進合流する先（divert 時に積む）。
   const freshLegacy = () => ({ cycles: 0, surfaceBounces: 0, detoursSeen: [], maxRank: 0 });
-  const state = { id: null, sink: 0, dread: 0, returnPaths: RETURN_PATHS_START, maxSink: 0, observer: 1, steps: 0, belowLoop: 0, resisted: 0, refused: 0, resistBeat: null, rank: 0, cycle: 0, keepsake: null, recollection: null, visits: {}, rejoin: null, attunement: 0, echoDone: {}, activeTrunk: null, wagered: false, legacy: freshLegacy() };
+  const state = { id: null, sink: 0, dread: 0, returnPaths: RETURN_PATHS_START, maxSink: 0, observer: 1, steps: 0, belowLoop: 0, resisted: 0, refused: 0, resistBeat: null, rank: 0, cycle: 0, keepsake: null, recollection: null, waiting: null, visits: {}, rejoin: null, attunement: 0, echoDone: {}, activeTrunk: null, wagered: false, legacy: freshLegacy() };
   let DATA = null;
   let revealToken = 0;
   let landFocus = true;   // E57: 直前の入力がキーボード/AT なら択の解放時に focus を着地させる（mouse/touch/pen の後は着地しない＝見えない focus への Space/Enter 一発で先頭の択が確定する誤爆を防ぐ）
@@ -1064,7 +1064,7 @@
     // 絵は物語の場所で進める。沈下が早く上限に触れても、終盤まで同じ黒い絵に固定しない。
     document.body.dataset.backdrop = backdropFor(state.rank);
     // 場所と訪問回数から場面絵を選ぶ。取得できるまでは元の深度背景を保つ。
-    document.body.dataset.scene = storySceneFor(state.id, state.visits[state.id]);
+    document.body.dataset.scene = node?.memoryScene || storySceneFor(state.id, state.visits[state.id]);
     syncStoryArt();
     // A4: phase が深くなる方向へ跨いだ瞬間だけ句読点を打つ（浅くなる retreat では発火しない）。
     if (PHASE_ORDER.indexOf(phase) > PHASE_ORDER.indexOf(lastPhase)) firePhaseBreak();
@@ -1275,6 +1275,79 @@
     return choices.map(c => c.deep ? { ...c, t: returned ? "コップを返した手の形を覚える" : c.t, keepsake } : c);
   }
 
+  // 今夜の返事だけを持っていく。集計された訪問回数から、過去の答えを推測しない。
+  function waitingScene(id, node, arrival) {
+    if (id === "A") {
+      if (arrival?.from === "zero" || arrival?.from === "zero_hold") {
+        state.waiting = {
+          covered: arrival.from === "zero_hold",
+          clue: state.recollection?.clue,
+          scene: state.recollection?.scene
+        };
+      }
+      state.recollection = null;
+    }
+    const waiting = state.waiting;
+    if (!waiting) return node;
+
+    if (id === "zero") {
+      state.waiting = null;
+      if (!waiting.asked) return node;
+      return { ...node, fixedReply: true, lines: [
+        { who: "n", t: "『まだ、見ている？』" },
+        { who: "body", t: "薄明かりの中で、右の小指だけが、誰かと約束をする形に曲がっている。" },
+        { who: "voice", t: waiting.covered ? "『今度は、明かりを隠す前に返事をして。あの子、声を覚えてるから』" : "『今度は、明かりを隠してみて。誰が迎えに来るか、見えるから』" },
+        { who: "n", t: "机の下で、靴の踵がふたつ、こつんと鳴った。" }
+      ], choices: node.choices.map(c => c.to === "A"
+        ? { ...c, t: "『ここにいるよ』と、すぐに返す", sub: "声をたどって、机の下をのぞく" } : c) };
+    }
+
+    if (id === "Omega" || id === "below") {
+      // 目を離して帰るのと同じ経路・消費。さらに下りても問いを残す。
+      const home = node.choices.find(c => c.to === "reborn");
+      if (!home) return node;
+      const ask = { ...home, ask: true,
+        t: "『誰を待ってたの？』と、振り向く", sub: "返事を聞いてから、部屋に戻る" };
+      const clue = waiting.clue || "背中合わせに、誰かが座っている。私が息を止めても、もうひとつの背中がふくらんだ。";
+      return { ...node, choices: [...node.choices, ask],
+        lines: id === "Omega" ? [
+          { who: "voice", t: "『待ってたよ』" }, { who: "body", t: clue }, ...node.lines.slice(1)
+        ] : node.lines };
+    }
+
+    if (id !== "reborn" || !arrival?.ask) return node;
+    waiting.asked = true;
+    // 受け答えの途中に他の観測者の走り書きが割り込まないよう、一続きの場面にする。
+    return { ...node, memoryScene: waiting.scene, lines: waiting.covered ? [
+      { who: "voice", t: "『明かりを隠して、ひとりで待ってた子』" },
+      { who: "n", t: "机の下に膝を抱えているのは私だ。向こうから、節の太い手が伸びてくる。" },
+      { who: "voice", t: "『遅くなってごめんね。こんなに大きくならないと、ここまで手が届かなかった』" },
+      { who: "body", t: "その右の小指に、白い三日月。私の傷とぴたりと重なる。向こうの傷は、皺のぶんだけ長い。" },
+      { who: "self", t: "ほどけていた靴紐を、その人が結び直す。結び目は、やっぱり左に傾いた。" }
+    ] : [
+      { who: "voice", t: "『迎えに来るって言った人』" },
+      { who: "n", t: "机の下で、子どもが膝を抱えている。私の声を聞くと、靴を履きはじめた。" },
+      { who: "voice", t: "『大きくなったら、ここまで来られるって。もう、大きくなった？』" },
+      { who: "body", t: "差し出された右の小指に、白い三日月。私にもある。六つの夏、割れた風鈴で切った跡だ。" },
+      { who: "self", t: "靴紐を結んでやる。結び目がいつも左に傾いたわけを、やっと思い出した。" }
+    ] };
+  }
+
+  function nextNightHint() {
+    if (state.waiting?.asked) return state.waiting.covered
+      ? "すぐに応えたら、誰が来る？" : "明かりを隠したら、誰が来る？";
+    return crossroadsSign(DATA.nodes.A.choices, state.cycle + 1, state.visits).returning;
+  }
+
+  function lastFootsteps(attuned, covered) {
+    if (attuned) return covered
+      ? "大きな手が離れた。暗がりへ手を伸ばすと、今度は私の小指に、小さな指がかかった。"
+      : "見えなくなっても、つないだ小指はほどけない。暗がりを歩く足音が、ひとつずつ揃っていく。";
+    return covered
+      ? "玄関で靴を脱ぐ。顔を上げたときには、迎えに来た人の背丈に、私がなっていた。"
+      : "手をつないで帰ったはずなのに、玄関にあるのは、小さな靴が一足きりだ。";
+  }
+
   // ---------- slow-reveal レンダラ ----------
   function renderNode(id, arrival = null) {
     let node = DATA.nodes[id];
@@ -1306,13 +1379,13 @@
         node = { ...node, lines: [{ ...node.lines[0], t: opening }, ...node.lines.slice(1)] };
       }
     }
-    if (id === "A") state.recollection = null;
     state.id = id;
     showReadingPlace(node.title || "降下の途中");
     state.steps++;
     if (typeof RANK[id] === "number") state.rank = RANK[id]; // 未登録ノードは直前の深さを保つ
     if (state.rank > state.legacy.maxRank) state.legacy.maxRank = state.rank; // 到達深度を持ち越す
     node = maybeForeignDrift(id, node);   // E8: 深い降下中にも稀に別の観測の痕跡が漂着（below 以外）
+    node = waitingScene(id, node, arrival);
     if (typeof node.observer === "number" && node.observer > 0) state.observer = Math.max(state.observer, node.observer);
     applyAtmosphere(node);
     Spiral.save();   // 状態確定後に spiral 層を書く＝どこで閉じても周回/認識/痕跡は残る
@@ -1545,13 +1618,20 @@
       if (state.recollection && state.id === "zero" && c.to === "A") {
         lead = state.recollection.reply;
         sub = "声のほうへ、ひとつ下りる";
-      } else if (varia && !state.recollection) {
+      } else if (varia && !state.recollection && !node.fixedReply) {
         const vr = mulberry32((hashStr("hazama:world") ^ hashStr("label:" + state.id + ">" + c.to + (c.deep ? "+" : "") + ":" + state.cycle) ^ 0x1abe15) >>> 0);  // E38: 周回錨（transient 非依存）
         const pick = pickR(vr, [null].concat(varia));
         if (pick) { lead = pick.t || lead; sub = (pick.sub !== undefined) ? pick.sub : sub; }
       }
       if (state.id === "reborn" && c.to === "zero") {
-        sub = crossroadsSign(DATA.nodes.A.choices, state.cycle + 1, state.visits).returning;
+        sub = nextNightHint();
+      } else if (state.id === "reborn" && state.waiting?.asked && c.terminal) {
+        if (c.wager) {
+          lead = "小指をつないで、深度Ωへ";
+          sub = "目を閉じ、観測をやめる";
+        } else {
+          sub = state.waiting.covered ? "迎えの手を取って帰る" : "あの子の手を引いて帰る";
+        }
       }
       // E56: 戻り道を実際に消費するかの述語を1つに＝choose は close かつ残>0 で −1、resolveResist は retreat を
       //   観測者<DEEP_LOCK かつ残>0 のときだけ −1（深部ロック／残0 は消費せず failTo へ落ちる）。表示だけ揃え、進行値は不変。
@@ -1567,6 +1647,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "hz-choice " + (c.kind || "") + (locked ? " locked" : "") + (newly ? " newly" : "");
+      if (state.waiting && (state.id === "Omega" || state.id === "below" || state.waiting.asked)) btn.classList.add("meeting");
       if (!locked && c.kind === "retreat" && state.maxSink > 0.4) btn.classList.add("heavy");
       btn.innerHTML = `<span class="lead"></span>${sub ? `<span class="sub"></span>` : ""}`;
       // E57: 現在ノードがカバー外（他の道・周回の幹）なら lead/sub は原文のまま＝全域表の「沈む」等が sub だけ英語になる混在を防ぐ。
@@ -1800,7 +1881,7 @@
     const recognized = (previousAttunement < 1 && state.attunement >= 1)
       || (previousAttunement < ATTUNE.omegaThreshold && isAttuned());
     const revisited = (state.visits[to] || 0) > 0;
-    renderNode(to, { from: state.id, kind: c.kind, deep: c.deep === true });
+    renderNode(to, { from: state.id, kind: c.kind, deep: c.deep === true, ask: c.ask === true });
     // E45: 鳴らすのは状態確定後。認識の節目/再訪だけ断片が戻り、毎択を旋律にしない。
     Audio.respond(recognized ? "recognition" : revisited ? "return" : "descend");
   }
@@ -1886,7 +1967,9 @@
     ];
     const memory = state.keepsake && state.keepsake.cycle === state.cycle ? state.keepsake : null;
     const outcome = attuned ? (sank ? DATA.edge.sankLines : DATA.edge.heldLines) : SURFACE_LINES;
-    const lines = (memory ? [{ who: "self", t: memory.ending }, ...outcome] : outcome).map(Locale.line);
+    const ending = memory ? [{ who: "self", t: memory.ending }, ...outcome] : [...outcome];
+    if (state.waiting?.asked) ending.push({ who: "self", t: lastFootsteps(attuned, state.waiting.covered) });
+    const lines = ending.map(Locale.line);
     Locale.notice(lines);
     let delay = 0;
     let appended = 0;
@@ -1986,8 +2069,7 @@
       choicesEl.appendChild(btn);
       return btn;
     };
-    mk("descend", "縁から、もう一度沈む",
-      crossroadsSign(DATA.nodes.A.choices, state.cycle + 1, state.visits).returning, descendAgain);
+    mk("descend", "縁から、もう一度沈む", nextNightHint(), descendAgain);
     mk("retreat", "すべて忘れる",
       "周回・認識・痕跡を消す。次は、初めてになる", forgetAll, true);
     // 縁カード: 結末サマリを画像で外へ（share か PNG 保存）。物語の選択ではないので chip として小さく。
@@ -3205,6 +3287,7 @@
   const RECOLLECTIONS = [
     {
       id: "M_reso", label: "青い縁のコップ",
+      clue: "暗がりで、かち、と歯が鳴った。青い縁の欠けたところを、誰かが舌で確かめている。",
       room: "机に、まるい水の跡。椅子を引く音がして、昔の台所と同じところで床がきしんだ。",
       voice: "『もう、ふうってしなくていいよ』",
       reply: "『ひと口、ちょうだい』と両手を出す",
@@ -3213,6 +3296,7 @@
     },
     {
       id: "C", label: "雨の晩の玄関",
+      clue: "こつ、こつ。ひと呼吸おいて、もう一度。あの晩の戸を、今度は内側から叩く音だ。",
       room: "机の下から、こつ、こつ。ひと呼吸おいて、もう一度。あの晩の戸の叩き方だ。",
       voice: "『今度は、そっちに鍵がある？』",
       reply: "『ただいま』と、小さな声で返す",
@@ -3221,6 +3305,7 @@
     },
     {
       id: "J", label: "空のブランコ",
+      clue: "鎖のきしむ音がやむ。誰かがブランコを降りて、濡れた砂をこちらへ歩いてくる。",
       room: "窓に映った部屋で、私の椅子だけがゆっくり前後に揺れている。古い鎖が鳴る。",
       voice: "『こんどは、押してくれる？』",
       reply: "『一度だけ』と、背もたれを押す",
@@ -3229,6 +3314,7 @@
     },
     {
       id: "N_soma", label: "壁のくぼみの火",
+      clue: "壁の火がふっと細る。両手で火を囲む人の影が、こちらを向いた。",
       room: "灯りを消した部屋で、壁の一か所だけが夕方の色をしている。顔を寄せると、向こうも近づく。",
       voice: "『そこまで、あったかい？』",
       reply: "『ここまで届いてるよ』と答える",
@@ -3237,6 +3323,7 @@
     },
     {
       id: "J_soma", label: "水底の赤い粒",
+      clue: "水底の赤い粒がひとつ浮いた。『あとで』の続きが、水を切って近づいてくる。",
       room: "小さな赤い粒が、机の木目に沿って流れていく。袖口が水を吸いはじめた。",
       voice: "『あとで、って。今ならいい？』",
       reply: "『今なら、聞けるよ』と返す",
@@ -3272,9 +3359,9 @@
     function show(step) {
       index = (index + step + memories.length) % memories.length;
       const memory = memories[index];
-      state.recollection = memory;
       labels.forEach((label, i) => { label.hidden = i !== index; });
       const scene = storySceneFor(memory.id, state.visits[memory.id]);
+      state.recollection = { ...memory, scene };
       const art = document.querySelector(`[data-scene-art="${scene}"]`);
       panel.style.setProperty("--memory-art", art?.dataset.src ? `url("${art.dataset.src}")` : "none");
     }
@@ -3312,7 +3399,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e70", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e71", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3331,7 +3418,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e70", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e71", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3392,7 +3479,7 @@
   }
   // E57: 実行状態の初期化を restart から分離＝forgetAll が wipe と同期で呼ぶ（遅延 restart が世代で飛んでも消した記憶を書き戻さない）。
   function clearRun() {
-    state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
+    state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.waiting = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
     Audio.setAxis(null);     // E21: 全消去/再起動で音の軸色も従来の地へ戻す
     lastPhase = "surface";   // A4: restart/forget でも跨ぎ検知を初期化（再降下で最初の跨ぎが効く）
     const st = $("status"); if (st) st.textContent = "";
@@ -3438,7 +3525,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e70", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e71", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

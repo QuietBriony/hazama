@@ -527,6 +527,12 @@ body.omega .hz-scene, body.surfaced .hz-scene { animation: none; }
   opacity: 0; transform: translateY(8px);
 }
 .hz-choice.in { opacity: 1; transform: none; }
+/* Ωの問いと帰り方の三択。本文を残し、短い画面でも各択を指で押せる高さに保つ。 */
+.hz-choices .hz-choice.meeting { min-height: 44px; padding-block: 9px; }
+@media (max-height: 640px) {
+  .hz-choices .hz-choice.meeting { padding-block: 4px; line-height: 1.4; }
+  .hz-choice.meeting .sub { margin-top: 2px; line-height: 1.4; }
+}
 .hz-choice .lead { font-size: calc(1em * var(--reading-scale)); }
 .hz-choice:active { background: rgba(127,182,196,0.12); }
 .hz-choice .sub {
