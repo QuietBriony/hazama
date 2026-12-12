@@ -214,6 +214,18 @@ console.log("automatic full-text smoke PASS (normal, echo, ending)");
 // cannot silently repeat it or replace another scene's opening.
 const story = JSON.parse(readFileSync(new URL("../depths-shell.json", import.meta.url), "utf8"));
 const english = JSON.parse(readFileSync(new URL("../locales/en.json", import.meta.url), "utf8")).strings;
+for (const from of ["zero", "zero_hold"]) {
+  const h = harness(true);
+  h.context.DATA.nodes.A = story.nodes.A;
+  h.state.recollection = { answer: "answered", covered: "covered" };
+  h.context.renderNode("A", { from, kind: "descend" });
+  h.advance(60000);
+  assert.equal(h.scene.children[0].textContent, from === "zero" ? "answered" : "covered");
+  assert.equal(h.state.recollection, null, "the cover choice ends at the first fork");
+  h.context.renderNode("A", { from, kind: "descend" });
+  h.advance(60000);
+  assert.equal(h.scene.children[0].textContent, story.nodes.A.lines[0].t);
+}
 for (const from of ["B_soma", "D_soma", "F_soma", "J_soma", "N_soma"]) {
   const outcomes = [];
   for (const choice of story.nodes[from].choices) {

@@ -101,7 +101,7 @@
   //   cycles=周回数, surfaceBounces=表層で弾かれた回数, detoursSeen=通った別の筋のid, maxRank=到達深度。
   // rejoin = 寄り道(detour)から本筋へ前進合流する先（divert 時に積む）。
   const freshLegacy = () => ({ cycles: 0, surfaceBounces: 0, detoursSeen: [], maxRank: 0 });
-  const state = { id: null, sink: 0, dread: 0, returnPaths: RETURN_PATHS_START, maxSink: 0, observer: 1, steps: 0, belowLoop: 0, resisted: 0, refused: 0, resistBeat: null, rank: 0, cycle: 0, keepsake: null, visits: {}, rejoin: null, attunement: 0, echoDone: {}, activeTrunk: null, wagered: false, legacy: freshLegacy() };
+  const state = { id: null, sink: 0, dread: 0, returnPaths: RETURN_PATHS_START, maxSink: 0, observer: 1, steps: 0, belowLoop: 0, resisted: 0, refused: 0, resistBeat: null, rank: 0, cycle: 0, keepsake: null, recollection: null, visits: {}, rejoin: null, attunement: 0, echoDone: {}, activeTrunk: null, wagered: false, legacy: freshLegacy() };
   let DATA = null;
   let revealToken = 0;
   let landFocus = true;   // E57: 直前の入力がキーボード/AT なら択の解放時に focus を着地させる（mouse/touch/pen の後は着地しない＝見えない focus への Space/Enter 一発で先頭の択が確定する誤爆を防ぐ）
@@ -838,7 +838,7 @@
   function applyCycle(id, base) {
     const visits = state.visits[id] || 1;
     // E55: A の八観一覧は depths 側で削除済み（旧 filter は撤去）。周回しただけで用語をまとめて開示しない。
-    if (state.cycle < 1 && visits < 2) return base;           // 初回通過は原文そのまま
+    if (state.cycle < 1 && visits < 2 && !(id === "zero" && state.recollection)) return base;           // 初回通過は原文そのまま
     const seed = (hashStr(id) ^ Math.imul(state.cycle + 1, 0x9e3779b9) ^ Math.imul(visits, 0x85ebca6b)) >>> 0;
     const rng = mulberry32(seed);
     let lines = (base.lines || []).map((l) => l);
@@ -849,6 +849,13 @@
       const opts = [lines[idx].t].concat(vbank[k]);
       lines[idx] = Object.assign({}, lines[idx], { t: pickR(rng, opts) });
     });
+    if (id === "zero" && state.recollection) {
+      lines[0] = { ...lines[0], t: "『まだ、見ている？』" };
+      lines[1] = { ...lines[1], t: "薄明かりに浮かんだ一行が消える。今夜は、私より先に部屋が答えた。" };
+      lines[2] = { ...lines[2], t: state.recollection.room };
+      lines[3] = { ...lines[3], t: state.recollection.voice };
+      lines[4] = { ...lines[4], t: "振り向いても、誰もいない。首の後ろだけが、誰かの息に合わせてあたたかくなる。" };
+    }
     if (id === "A" && state.keepsake?.cycle === state.cycle - 1) {
       lines[0] = { ...lines[0], t: state.keepsake.next };
     } else if (id === "A" && (state.visits.B_soma || state.visits.B)) {
@@ -1182,6 +1189,10 @@
   // 直前に選んだ行為を次の場面の出だしへ返す。身体の道は初回用の応答。
   // 1段落を置換する表示素材。進行・seed・保存には触れず、別経路へは持ち越さない。
   function arrivalOpening(from, to, deep, firstVisit) {
+    if (to === "A" && state.recollection) {
+      if (from === "zero") return state.recollection.answer;
+      if (from === "zero_hold") return state.recollection.covered;
+    }
     if (from === "B_reso" && to === "E_reso") {
       return deep
         ? "葉を押さえた指先に、細い格子の跡がついた。水は私の指を避けて、両側にたまっていく。"
@@ -1295,6 +1306,7 @@
         node = { ...node, lines: [{ ...node.lines[0], t: opening }, ...node.lines.slice(1)] };
       }
     }
+    if (id === "A") state.recollection = null;
     state.id = id;
     showReadingPlace(node.title || "降下の途中");
     state.steps++;
@@ -1529,7 +1541,11 @@
       let lead = c.t, sub = c.sub;
       // E57: 英語試作では択の文言変奏を適用しない（変奏は未訳＝同一ボタン内で日英が混在する）。本文行の変奏は行ごとに lang を持つので据え置き。
       const varia = !locked && !Locale.english && state.cycle >= 1 && CHOICE_VARIA[state.id + ">" + c.to + "#" + (c.kind || "") + (c.deep ? "+" : "")];
-      if (varia) {
+      // 表紙から連れてきた記憶には、返事と次の一文が対になる。ここでは周回による言い換えを挟まない。
+      if (state.recollection && state.id === "zero" && c.to === "A") {
+        lead = state.recollection.reply;
+        sub = "声のほうへ、ひとつ下りる";
+      } else if (varia && !state.recollection) {
         const vr = mulberry32((hashStr("hazama:world") ^ hashStr("label:" + state.id + ">" + c.to + (c.deep ? "+" : "") + ":" + state.cycle) ^ 0x1abe15) >>> 0);  // E38: 周回錨（transient 非依存）
         const pick = pickR(vr, [null].concat(varia));
         if (pick) { lead = pick.t || lead; sub = (pick.sub !== undefined) ? pick.sub : sub; }
@@ -3186,6 +3202,96 @@
   }
 
   // ---------- 起動 ----------
+  const RECOLLECTIONS = [
+    {
+      id: "M_reso", label: "青い縁のコップ",
+      room: "机に、まるい水の跡。椅子を引く音がして、昔の台所と同じところで床がきしんだ。",
+      voice: "『もう、ふうってしなくていいよ』",
+      reply: "『ひと口、ちょうだい』と両手を出す",
+      answer: "空の両手に、湯気が立った。ひと息吹くと、白い向こうに鉄錆色の線が一本。",
+      covered: "机に濡れた輪がもうひとつ。向かいの席から、細い線がこちらへ延びている。",
+    },
+    {
+      id: "C", label: "雨の晩の玄関",
+      room: "机の下から、こつ、こつ。ひと呼吸おいて、もう一度。あの晩の戸の叩き方だ。",
+      voice: "『今度は、そっちに鍵がある？』",
+      reply: "『ただいま』と、小さな声で返す",
+      answer: "返ってきたのは、幼い私の「おかえり」だった。鍵穴から錆色の線が垂れている。",
+      covered: "掌に、鍵を握りしめた跡がある。歯のひとつから、錆色の線が伸びていく。",
+    },
+    {
+      id: "J", label: "空のブランコ",
+      room: "窓に映った部屋で、私の椅子だけがゆっくり前後に揺れている。古い鎖が鳴る。",
+      voice: "『こんどは、押してくれる？』",
+      reply: "『一度だけ』と、背もたれを押す",
+      answer: "手を離しても、窓の中の椅子は動かなかった。背もたれの向こうで、二本の線だけが揺れている。",
+      covered: "「まだ、いる？」。背中をそっと押された。暗がりに二本の線が揺れている。",
+    },
+    {
+      id: "N_soma", label: "壁のくぼみの火",
+      room: "灯りを消した部屋で、壁の一か所だけが夕方の色をしている。顔を寄せると、向こうも近づく。",
+      voice: "『そこまで、あったかい？』",
+      reply: "『ここまで届いてるよ』と答える",
+      answer: "最後のひと息を、火が吸い込んだ。赤い線が一本、壁を伝って足もとまで下りてくる。",
+      covered: "指の隙間から、細い光がこぼれた。掌を開いても、その線だけがあたたかい。",
+    },
+    {
+      id: "J_soma", label: "水底の赤い粒",
+      room: "小さな赤い粒が、机の木目に沿って流れていく。袖口が水を吸いはじめた。",
+      voice: "『あとで、って。今ならいい？』",
+      reply: "『今なら、聞けるよ』と返す",
+      answer: "耳を寄せると、袖口から水の音がした。赤い粒が沈んで、底に細い線を引いていく。",
+      covered: "「まだ、いる？」。答えを待つ間に、掌のいちばん長い線を、赤い粒が渡りきった。",
+    },
+  ];
+
+  // 訪問集計に順序はない。表紙で選んだ一枚だけを、最初の岐路まで持ち込む。
+  function setupRecollection() {
+    const memories = RECOLLECTIONS.filter(m => state.visits[m.id] > 0);
+    const sub = document.querySelector(".hz-gate-sub");
+    if (!sub) return;
+    document.querySelector(".hz-gate-guide")?.setAttribute("hidden", "");
+    const panel = $("recollection");
+    if (!panel || !memories.length) {
+      sub.textContent = "また、来た。\n入口は、前より一段、深い。";
+      return;
+    }
+    const caption = $("memory-caption");
+    const multiple = memories.length > 1;
+    sub.textContent = multiple ? "どの記憶を、連れていく？" : "まだ、覚えている。";
+    panel.hidden = false;
+    panel.parentElement.classList.add("has-recollection");
+    const labels = memories.map(memory => {
+      const span = document.createElement("span");
+      span.setAttribute("data-i18n", "");
+      span.textContent = memory.label;
+      caption.appendChild(span);
+      return span;
+    });
+    let index = 0;
+    function show(step) {
+      index = (index + step + memories.length) % memories.length;
+      const memory = memories[index];
+      state.recollection = memory;
+      labels.forEach((label, i) => { label.hidden = i !== index; });
+      const scene = storySceneFor(memory.id, state.visits[memory.id]);
+      const art = document.querySelector(`[data-scene-art="${scene}"]`);
+      panel.style.setProperty("--memory-art", art?.dataset.src ? `url("${art.dataset.src}")` : "none");
+    }
+    if (multiple) {
+      const prev = $("memory-prev"), next = $("memory-next");
+      prev.hidden = next.hidden = false;
+      prev.addEventListener("click", () => show(-1));
+      next.addEventListener("click", () => show(1));
+      panel.addEventListener("keydown", e => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        show(e.key === "ArrowLeft" ? -1 : 1);
+      });
+    }
+    show(0);
+  }
+
   function setupLanguage() {
     const select = $("gate-language");
     const note = $("language-note");
@@ -3206,7 +3312,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e69", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e70", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3225,7 +3331,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e69", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e70", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3286,7 +3392,7 @@
   }
   // E57: 実行状態の初期化を restart から分離＝forgetAll が wipe と同期で呼ぶ（遅延 restart が世代で飛んでも消した記憶を書き戻さない）。
   function clearRun() {
-    state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
+    state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
     Audio.setAxis(null);     // E21: 全消去/再起動で音の軸色も従来の地へ戻す
     lastPhase = "surface";   // A4: restart/forget でも跨ぎ検知を初期化（再降下で最初の跨ぎが効く）
     const st = $("status"); if (st) st.textContent = "";
@@ -3332,7 +3438,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e69", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e70", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
@@ -3351,8 +3457,7 @@
     const returning = Spiral.load();
     applyCycleSkin();          // B4: 読み込んだ周回で表紙スキン(--cycle-hue/pan)を立てる（cycle=0 は従来どおり）
     if (returning) {
-      const sub = document.querySelector(".hz-gate-sub");
-      if (sub) sub.textContent = "また、来た。\n入口は、前より一段、深い。";
+      setupRecollection();
       // E8: 戻ってきた観測者の表紙に、別の観測の痕跡がひとつ漂う（種・決定論＝あなたは最初の一人ではない）。
       const foreign = Drift.pick((worldSeed() ^ 0x7a3b1c9d) >>> 0);
       const inner = document.querySelector(".hz-gate-inner");
