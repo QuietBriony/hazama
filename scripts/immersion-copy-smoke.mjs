@@ -101,4 +101,27 @@ const scrawl = css.match(/\.hz-line\.scrawl\.cross\s*\{([^}]+)\}/)?.[1];
 assert.ok(scrawl?.includes("border-left") && scrawl.includes("background: none"), "denial trace stays in the margin");
 assert.ok(html.includes('id="settings-refresh"') && html.includes('id="build-version"'));
 assert.ok(!/\b(?:three|cdn\.jsdelivr|unpkg)\b/i.test(html), "main runtime stays dependency-free");
-console.log("immersion-copy smoke PASS (no opening glossary, device-free ending, path memory, five backdrops, readable marks)");
+// E70: the cover carries one visited scene to the first fork, then lets it go.
+const bank = js.match(/  const RECOLLECTIONS = (\[[\s\S]*?\n  \]);/)?.[1];
+const arrival = js.match(/  function arrivalOpening\([^)]*\) \{[\s\S]*?\n  \}/)?.[0];
+assert.ok(bank && arrival);
+const memories = vm.runInContext(`${arrival}; ${bank}`, context);
+const translations = JSON.parse(read("locales/en.json")).strings;
+const replies = new Set();
+for (const memory of memories) {
+  assert.ok(data.nodes[memory.id], memory.id);
+  for (const key of ["label", "room", "voice", "reply", "answer", "covered"]) assert.ok(translations[memory[key]], memory[key]);
+  context.state = { cycle: 2, visits: { zero: 3, A: 2, [memory.id]: 1 }, recollection: memory };
+  const lines = context.applyCycle("zero", data.nodes.zero).lines.filter(l => l.who !== "scrawl");
+  assert.ok(lines.every(l => translations[l.t] && !/通知|画面/.test(l.t)), "returning voices stay in the room in both languages");
+  assert.equal(lines[2].t, memory.room);
+  assert.equal(lines[3].t, memory.voice);
+  for (const [from, field] of [["zero", "answer"], ["zero_hold", "covered"]]) {
+    const reply = context.arrivalOpening(from, "A", false, false);
+    assert.equal(reply, memory[field]);
+    replies.add(reply);
+  }
+}
+assert.equal(replies.size, 10, "five places answer both opening choices distinctly");
+assert.equal(JSON.stringify(data), original, "cover memories must not rewrite the story");
+console.log("immersion-copy smoke PASS (no opening glossary, device-free ending, path memory, five backdrops, readable marks, 10 return replies)");

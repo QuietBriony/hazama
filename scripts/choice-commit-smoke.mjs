@@ -106,6 +106,17 @@ function harness(reduced = false, dialogMode = "native") {
   return { context, choicesEl, document, dialog, actions, node, render, advance };
 }
 
+// The cover's promise takes precedence over the usual repeat-visit variations.
+{
+  const h = harness(true);
+  Object.assign(h.context.state, { id: "zero", cycle: 3, recollection: { reply: "cup reply" } });
+  h.node.choices = h.context.DATA.nodes.zero.choices;
+  h.context.CHOICE_VARIA["zero>A#descend"] = [{ t: "unrelated response" }];
+  h.context.pickR = () => { throw new Error("a cover reply must not be randomized"); };
+  const leads = h.render("normal").map(b => b.querySelector(".lead").textContent);
+  assert.deepEqual(leads, ["cup reply", h.node.choices[1].t]);
+}
+
 // English coverage follows the actual path out of A, including the repeat-only detour.
 for (const cycle of [0, 1]) {
   const h = harness(true);
