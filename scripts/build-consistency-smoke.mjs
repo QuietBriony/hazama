@@ -822,7 +822,10 @@ has(js, 'p.id = "hz-hint-attune"', "E57 attune gloss id");
 has(html, 'id="reading-place" class="hz-reading-place" role="heading" aria-level="2"', "E57 in-game heading");
 has(html, '<output id="settings-volume-value" for="settings-volume" aria-hidden="true">', "E57 volume output hidden from the slider name");
 has(js, 'chip.setAttribute("data-on", Audio.playing', "E57 audio chip state via data-on");
-assert(!js.includes('"aria-pressed"') && /\.hz-chip\[data-on="true"\]/.test(css), "E57 audio chip no aria-pressed double state");
+assert(!/<button\b(?=[^>]*id="audio-toggle")[^>]*\baria-pressed/.test(html) &&
+  !/(?:\bchip|\$\(["']audio-toggle["']\))\s*\.\s*(?:setAttribute\(\s*["']aria-pressed|ariaPressed\s*=)/.test(js) &&
+  /\.hz-chip\[data-on="true"\]/.test(css), "E57 audio chip no aria-pressed double state");
+has(js, 'b.setAttribute("aria-pressed",String(i===tide.koi))', "E77 koi selection is announced");
 hasRe(/content: "↑"; content: "↑" \/ "";/, "E57 retreat glyph alt text");
 hasRe(/content: "⤳"; content: "⤳" \/ "";/, "E57 surface glyph alt text");
 hasRe(/\.hz-choices \.hz-choice:focus-visible, \.hz-edge-record summary:focus-visible \{ outline-offset: -3px; \}/, "E57 focus ring drawn inside clipping parents");

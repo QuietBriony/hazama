@@ -18,7 +18,7 @@ function element() {
     appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; },
     querySelector() { return this.children.find(c => c["aria-current"] === "true"); },
     showModal() { this.open = true; }, close() { this.open = false; },
-    addEventListener() {}, append() {}, focus() {}
+    addEventListener() {}, append() {}, focus() {}, click() { if (!this.disabled) this.onclick(); }
   };
 }
 function harness(old = false, missingCanvas = false) {
@@ -225,6 +225,37 @@ console.log("528 stroll smoke PASS (banks, deck, guide, three koi, canvas fallba
 
 // The landing order is a musical phrase, including when several seeds share an island.
 const { Inlet } = harness();
+{
+  const { fish, current, dock } = harness().GardenPath;
+  for (const [w,h,layout] of [[740,360,"side"],[420,420,"compact"],[320,568,"compact"],[390,844,"below"]]) {
+    const berth = dock(w,h);
+    assert.equal(berth.layout,layout);
+    assert(berth.x > .71 || berth.y > .64);
+  }
+  assert.equal(Inlet.leader(Inlet.empty()), -1);
+  for (const [i,koi] of fish.entries()) {
+    assert(en[koi.name] && en[koi.guide]);
+    assert(html.includes('id="koi-' + i + '"'));
+    const tide = { ...Inlet.empty(), koi: i };
+    assert.equal(Inlet.leader(tide), i);
+    const other = (i+1)%3;
+    Inlet.land(tide, null, other);
+    assert.equal(Inlet.leader(tide), -1);
+    assert.deepEqual(Array.from(tide.seeds), [other]);
+    tide.seeds.pop();
+    assert.equal(Inlet.leader(tide), i);
+    const returned = Inlet.harvest(tide, { first:[other,i,i] });
+    assert.equal(returned.koi, i);
+    assert.equal(Inlet.leader(returned), -1);
+    assert.equal(returned.lights, 0);
+  }
+  for (const [x,y] of [[36,85],[11,15],[20,60]]) {
+    const stream = current(20,60,x,y,-42);
+    assert.deepEqual([stream(0).x,stream(0).y,stream(1).x,stream(1).y],[20,60,x,y]);
+    for (const t of [0,.5,1]) assert(Number.isFinite(stream(t).angle));
+  }
+}
+console.log("Koi guide smoke PASS (three guides, free choice, undo, return, current)");
 for (const seeds of phrases) {
   const tide = Inlet.empty();
   for (const tree of seeds) assert.equal(Inlet.land(tide, null, tree)[0].tree, tree);
@@ -246,6 +277,32 @@ for (const seeds of phrases) {
     assert.equal(tide.lights, 0);
   }
 }
+// All six lighting orders, with two different partners. An island can
+// lead the next round without replaying the forest or rewriting its tune.
+for (const work of ["canal","teach"]) for (const order of phrases.filter(p => new Set(p).size === 3)) {
+  const tide = Inlet.empty(), gift = { work, notes: [] };
+  const [a,b,c] = order;
+  for (const i of [a,a,b]) Inlet.land(tide, gift, i);
+  assert.equal(Inlet.round(tide,gift), null);
+  Inlet.land(tide,gift,c);
+  const notes = Inlet.round(tide,gift);
+  assert.equal(notes.length, 6);
+  for (const [i,tree] of order.entries()) {
+    const [call, answer] = notes.slice(2*i,2*i+2);
+    assert.equal(call.tree, tree);
+    assert.equal(answer.tree, tree);
+    assert.equal(call.voice, "rain");
+    assert.equal(answer.voice, work === "teach" ? "reply" : "water");
+    assert.equal(call.at, i*.56);
+    assert.equal(answer.at, (i+1)*.56);
+  }
+  const previous = tide.order;
+  Inlet.land(tide,gift,b);
+  assert.deepEqual(Array.from(tide.order), [b,a,c]);
+  assert.deepEqual(Array.from(previous), order);
+  assert.equal(tide.lights, 7);
+  assert.equal(Inlet.harvest(tide, { first: [0,0,0] }).order.length, 0);
+}
 assert.equal(Inlet.lilies(0).length, 0);
 assert.deepEqual(Array.from(Inlet.lilies(3)), [4,3,5]);
 assert.equal(new Set(Inlet.lilies(9999)).size, 9);
@@ -259,7 +316,10 @@ for (const teach of [false,true]) {
   assert.equal($("passage").dataset.mode, "inlet");
   button("isle-2"); button("inlet-undo");
   assert($("inlet-train").hidden);
+  const marks = () => Array.from($("inlet-score").children, el => el.dataset.key).join("");
+  assert.equal(marks(), "");
   for (const i of [2,1,0]) button("isle-"+i);
+  assert.equal(marks(), "210");
   button("inlet-song"); const theme = songs.at(-1);
   assert.deepEqual(Array.from(theme, n => n.tree), [2,1,0]);
   button("inlet-train"); assert.deepEqual(songs.at(-1), theme);
@@ -273,11 +333,40 @@ for (const teach of [false,true]) {
   assert.deepEqual(songs.at(-1), finale);
   assert($("inlet-undo").hidden);
   for (const i of [2,0,2,1]) button("isle-"+i);
+  assert.equal(marks(), "201");
+  assert.equal(songs.at(-1).length, 6);
+  button("isle-1");
+  assert.equal(marks(), "120");
+  button("inlet-sound");
+  const silent = songs.length;
+  assert.equal($("inlet-song").textContent,"拍をたどる");
+  for (const n of [1,2,3,4,1]) {
+    button("inlet-song");
+    assert.ok($("inlet-help").textContent.startsWith(n + " / 4"));
+    if (n === 2) {
+      assert.equal($("isle-1").dataset.beat, teach ? "reply" : "water");
+      assert.equal($("isle-2").dataset.beat, "rain");
+    }
+  }
+  assert.equal(songs.length, silent);
+  button("inlet-sound");
+  assert.equal(songs.at(-1).length, 6);
+  assert.equal($("isle-1").dataset.beat,"");
   assert.deepEqual(state, {});
   button("inlet-dive"); click("go");
   assert.equal(h.dives, 1);
   assert.equal(state.fromGarden.hz, 417);
   assert.equal(state.fromInlet.lights, 7);
   assert.equal(state.fromForest.work, teach ? "teach" : "canal");
+  state.garden = state.fromGarden;
+  state.inlet = state.fromInlet;
+  state.forest = state.fromForest;
+  h.walk.open({ attuned: false });
+  assert.equal($("path-back").textContent, "灯を連れて沈む");
+  click("inlet"); button("isle-0");
+  assert.equal(marks(), "012");
+  assert.deepEqual(Array.from(state.inlet.order), [1,2,0], "visiting does not rewrite the previous descent");
+  button("inlet-exit"); click("back");
+  assert.deepEqual(Array.from(state.fromInlet.order), [0,1,2]);
 }
-console.log("tidal cove smoke PASS (27 melodies, 1,458 returns, lights, lilies, undo, cancel, dive)");
+console.log("tidal cove smoke PASS (27 melodies, 1,458 returns, 12 rounds, silent steps, lilies, undo, cancel, dive)");
