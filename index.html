@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e72.1" />
+  <link rel="stylesheet" href="slice.css?v=e73" />
 </head>
 <body data-phase="surface" data-backdrop="entry">
   <div class="hz-bg" aria-hidden="true">
@@ -137,6 +137,15 @@
         <div id="path-frame">
           <img alt="" id="path-art" width="1280" height="720" />
           <button type="button" id="path-touch"></button>
+          <div id="forest" hidden>
+            <canvas id="forest-sky" width="1120" height="700" aria-hidden="true"></canvas>
+            <div id="forest-keys" role="group" aria-describedby="forest-hint">
+              <button type="button" id="tree-0"></button>
+              <button type="button" id="tree-1"></button>
+              <button type="button" id="tree-2"></button>
+            </div>
+          </div>
+          <div id="path-reflection" aria-hidden="true" hidden></div>
         </div>
         <div class="path-copy">
           <div id="path-views" hidden>
@@ -151,11 +160,16 @@
             <p id="path-verse"></p>
             <p id="path-keepsake" hidden></p>
           </div>
+          <div id="forest-score" hidden aria-live="polite" aria-atomic="true">
+            <p id="forest-notes"></p>
+            <p id="forest-hint"></p>
+          </div>
           <div id="path-grid" hidden></div>
           <div class="path-moves">
             <button type="button" id="path-station" hidden></button>
             <button type="button" id="path-go"></button>
             <button type="button" id="path-back"></button>
+            <button type="button" id="path-ride" hidden></button>
           </div>
         </div>
       </div>
@@ -189,7 +203,7 @@
       </div>
       <p class="hz-settings-hint" data-i18n>音は「沈む」のあとに鳴ります。0%で無音です。小さな音量から試してください。</p>
       <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E72.1</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E73</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
@@ -224,8 +238,8 @@
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
     //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e72.1";
-      const RUNTIME_URL = "slice.js?v=e72.1";
+      const SW_URL = "sw.js?v=e73";
+      const RUNTIME_URL = "slice.js?v=e73";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;

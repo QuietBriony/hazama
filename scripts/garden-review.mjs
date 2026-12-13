@@ -126,8 +126,9 @@ js = replaceOne(js, 'const next = "assets/hazama-descent-" + img.dataset.stage +
   'const next = artFiles["assets/hazama-descent-" + img.dataset.stage + suffix + ".webp"];');
 js = replaceOne(js, 'id => "assets/gardens/" + id + ".webp"', 'id => artFiles["assets/gardens/" + id + ".webp"]');
 if (before) {
-  js = replaceOne(js, "function chime(hz)", "function chime(hz, table = gardenCues)");
-  js = replaceOne(js, "const cue = gardenCues.find(", "const cue = table.find(");
+  const chime = js.match(/function chime\(hz\) \{\s+const cue = gardenCues\.find\(/)?.[0];
+  assert.ok(chime, "Check the single-note preview hook");
+  js = replaceOne(js, chime, "function chime(hz, table = gardenCues) {\n      const cue = table.find(");
   js = replaceOne(js, "    hear.onclick = play;", "    hear.onclick = play;\n    const refreshReview = (" +
     installReview.toString() + ")(" + jsValue(before) + "," + jsValue(after) + ");");
   js = replaceOne(js, "hear.disabled = !audible;", "hear.disabled = !audible; refreshReview();");
