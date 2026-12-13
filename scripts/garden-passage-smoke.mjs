@@ -18,7 +18,7 @@ function element() {
     appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; },
     querySelector() { return this.children.find(c => c["aria-current"] === "true"); },
     showModal() { this.open = true; }, close() { this.open = false; },
-    addEventListener() {}, append() {}, focus() {}
+    addEventListener() {}, append() {}, focus() {}, click() { if (!this.disabled) this.onclick(); }
   };
 }
 function harness(old = false, missingCanvas = false) {
@@ -246,6 +246,32 @@ for (const seeds of phrases) {
     assert.equal(tide.lights, 0);
   }
 }
+// All six lighting orders, with two different partners. An island can
+// lead the next round without replaying the forest or rewriting its tune.
+for (const work of ["canal","teach"]) for (const order of phrases.filter(p => new Set(p).size === 3)) {
+  const tide = Inlet.empty(), gift = { work, notes: [] };
+  const [a,b,c] = order;
+  for (const i of [a,a,b]) Inlet.land(tide, gift, i);
+  assert.equal(Inlet.round(tide,gift), null);
+  Inlet.land(tide,gift,c);
+  const notes = Inlet.round(tide,gift);
+  assert.equal(notes.length, 6);
+  for (const [i,tree] of order.entries()) {
+    const [call, answer] = notes.slice(2*i,2*i+2);
+    assert.equal(call.tree, tree);
+    assert.equal(answer.tree, tree);
+    assert.equal(call.voice, "rain");
+    assert.equal(answer.voice, work === "teach" ? "reply" : "water");
+    assert.equal(call.at, i*.56);
+    assert.equal(answer.at, (i+1)*.56);
+  }
+  const previous = tide.order;
+  Inlet.land(tide,gift,b);
+  assert.deepEqual(Array.from(tide.order), [b,a,c]);
+  assert.deepEqual(Array.from(previous), order);
+  assert.equal(tide.lights, 7);
+  assert.equal(Inlet.harvest(tide, { first: [0,0,0] }).order.length, 0);
+}
 assert.equal(Inlet.lilies(0).length, 0);
 assert.deepEqual(Array.from(Inlet.lilies(3)), [4,3,5]);
 assert.equal(new Set(Inlet.lilies(9999)).size, 9);
@@ -259,7 +285,10 @@ for (const teach of [false,true]) {
   assert.equal($("passage").dataset.mode, "inlet");
   button("isle-2"); button("inlet-undo");
   assert($("inlet-train").hidden);
+  const marks = () => Array.from($("inlet-score").children, el => el.dataset.key).join("");
+  assert.equal(marks(), "");
   for (const i of [2,1,0]) button("isle-"+i);
+  assert.equal(marks(), "210");
   button("inlet-song"); const theme = songs.at(-1);
   assert.deepEqual(Array.from(theme, n => n.tree), [2,1,0]);
   button("inlet-train"); assert.deepEqual(songs.at(-1), theme);
@@ -273,11 +302,40 @@ for (const teach of [false,true]) {
   assert.deepEqual(songs.at(-1), finale);
   assert($("inlet-undo").hidden);
   for (const i of [2,0,2,1]) button("isle-"+i);
+  assert.equal(marks(), "201");
+  assert.equal(songs.at(-1).length, 6);
+  button("isle-1");
+  assert.equal(marks(), "120");
+  button("inlet-sound");
+  const silent = songs.length;
+  assert.equal($("inlet-song").textContent,"拍をたどる");
+  for (const n of [1,2,3,4,1]) {
+    button("inlet-song");
+    assert.ok($("inlet-help").textContent.startsWith(n + " / 4"));
+    if (n === 2) {
+      assert.equal($("isle-1").dataset.beat, teach ? "reply" : "water");
+      assert.equal($("isle-2").dataset.beat, "rain");
+    }
+  }
+  assert.equal(songs.length, silent);
+  button("inlet-sound");
+  assert.equal(songs.at(-1).length, 6);
+  assert.equal($("isle-1").dataset.beat,"");
   assert.deepEqual(state, {});
   button("inlet-dive"); click("go");
   assert.equal(h.dives, 1);
   assert.equal(state.fromGarden.hz, 417);
   assert.equal(state.fromInlet.lights, 7);
   assert.equal(state.fromForest.work, teach ? "teach" : "canal");
+  state.garden = state.fromGarden;
+  state.inlet = state.fromInlet;
+  state.forest = state.fromForest;
+  h.walk.open({ attuned: false });
+  assert.equal($("path-back").textContent, "灯を連れて沈む");
+  click("inlet"); button("isle-0");
+  assert.equal(marks(), "012");
+  assert.deepEqual(Array.from(state.inlet.order), [1,2,0], "visiting does not rewrite the previous descent");
+  button("inlet-exit"); click("back");
+  assert.deepEqual(Array.from(state.fromInlet.order), [0,1,2]);
 }
-console.log("tidal cove smoke PASS (27 melodies, 1,458 returns, lights, lilies, undo, cancel, dive)");
+console.log("tidal cove smoke PASS (27 melodies, 1,458 returns, 12 rounds, silent steps, lilies, undo, cancel, dive)");

@@ -4237,7 +4237,7 @@
   // 417. A landing is the same note as a tree in the forest. Only the completed
   // forest can change the canopy. Lighting an island never rewrites its rainfall.
   const Inlet = (() => {
-    function empty() { return { seeds: [], lights: 0, koi: -1 }; }
+    function empty() { return { seeds: [], lights: 0, order: [], koi: -1 }; }
     function grow(tide, gift) {
       const levels = [0, 0, 0];
       if (gift) return gift.levels;
@@ -4247,6 +4247,9 @@
     function land(tide, gift, i) {
       const reply = [{ tree: i, at: 0, voice: "rain" }];
       if (gift) {
+        // First visits set the tune. After all three, let any island take the lead.
+        if (tide.lights === 7) tide.order = [i, ...tide.order.filter(tree => tree !== i)];
+        else if (!(tide.lights & (1 << i))) tide.order = [...tide.order, i];
         tide.lights |= 1 << i;
         // Each tree answers with its own part of the actual duet.
         const echo = gift.notes.filter(n => n.tree === i && n.voice !== "rain");
@@ -4257,14 +4260,23 @@
       return reply;
     }
     function harvest(tide, forest) {
-      return { seeds: forest.first.slice(), lights: 0, koi: tide.koi };
+      return { ...empty(), seeds: forest.first.slice(), koi: tide.koi };
+    }
+    function round(tide, gift) {
+      if (!gift || tide.lights !== 7) return null;
+      // One beat behind the player, the water answers below or Nagi above.
+      const voice = gift.work === "teach" ? "reply" : "water";
+      return tide.order.flatMap((tree, i) => [
+        { tree, at: i * .56, voice: "rain" },
+        { tree, at: (i + 1) * .56, voice }
+      ]);
     }
     const colors = ["#98f2dd", "#ffdf91", "#ffb9b1"];
     // The old spiral is the only source. Never persist island choices or flower taps.
     function lilies(cycle) {
       return [4,3,5,2,7,1,6,0,8].slice(0,Math.max(0,cycle|0));
     }
-    return { empty, grow, land, harvest, colors, lilies };
+    return { empty, grow, land, harvest, round, colors, lilies };
   })();
 
   // The tide pool is drawn only while visiting. Cache the coast and each rooted
@@ -4806,7 +4818,7 @@
     const undo = $("inlet-undo"), train = $("inlet-train"), bridge = $("inlet-bridge"), dive = $("inlet-dive");
     const canSail = canBoard && [inlet, sail, inletSound, undo, train, bridge, dive, ...ports,
       $("inlet-name"), $("inlet-help"), $("inlet-song"), $("inlet-scene"), $("inlet-sea"), $("inlet-exit")].every(Boolean);
-    let tide, inletOrigin, sea;
+    let tide, inletOrigin, sea, beatCursor = -1;
     const lilies = $("inlet-lilies");
     function openLilies() {
       if (!lilies) return;
@@ -4830,6 +4842,7 @@
         }
         lily.onclick=()=>{
           if(mode!=="inlet") return;
+          if (beatCursor >= 0) inletStatus();
           for (const p of lilies.children) p.setAttribute("aria-current",String(p===lily));
           const caption=tr(garden.name)+"　·　"+garden.hz+" Hz";
           if (tide.seeds.length) $("inlet-help").textContent=caption;
@@ -4842,24 +4855,45 @@
         lilies.appendChild(lily);
       });
     }
+    function showBeats() {
+      const track = $("inlet-score");
+      if (!track) return;
+      const order = gift ? tide.order : tide.seeds;
+      track.replaceChildren();
+      const label = tr(gift ? "庭に運ぶ灯" : "森の三拍");
+      track.setAttribute("aria-label", label + "　" + order.length + " / 3　" + order.map(treeName).join("、"));
+      for (let n = 0; n < 3; n++) {
+        const mark = document.createElement("span");
+        const tree = order[n];
+        mark.dataset.key = tree == null ? "" : String(tree);
+        mark.textContent = tree == null ? String(n+1) : treeName(tree);
+        track.appendChild(mark);
+      }
+    }
     function inletStatus() {
+      beatCursor = -1;
       const full = tide.seeds.length === 3;
+      const joined = tide.lights === 7;
       const lit = i => !!(tide.lights & (1 << i));
       const levels = Inlet.grow(tide,gift);
       inlet.dataset.home = String(!!gift);
+      inlet.dataset.round = String(joined);
+      showBeats();
       $("inlet-help").textContent = tr(!gift ? (full ? "植えた順に、森で雨が降る。" : "島に触れて、好きな順に三粒植える。") :
-        tide.lights === 7 ? "三つの灯を追って、列車が橋を渡る。" :
+        joined ? (gift.work === "teach" ? "島に触れると、ナギが一拍遅れて歌う。" : "島に触れると、水路が一拍遅れて歌う。") :
         gift.work === "teach" ? "ナギの拍に鳥が応える。島に触れて灯をともす。" : "水路が海まで届いた。島に触れて灯をともす。");
-      $("inlet-song").disabled = !tide.seeds.length;
-      $("inlet-song").textContent = !tide.seeds.length ? tr(state.cycle ? "睡蓮に触れると、庭の音" : "水をなぞって、小舟を動かす") :
-        gift ? tr("庭に運ぶ灯") + "　" + ports.map((_,i) => lit(i) ? "✧" : "◌").join("　") :
-        tr("森の三拍") + "　" + lineOfRain(tide.seeds);
-      $("inlet-song").setAttribute("aria-label",(tide.seeds.length ? tr("聴き直す")+"　" : "") + $("inlet-song").textContent);
+      const song = $("inlet-song");
+      song.disabled = !tide.seeds.length;
+      song.textContent = tr(song.disabled ? (state.cycle ? "睡蓮に触れると、庭の音" : "水をなぞって、小舟を動かす") :
+        sound.dataset.on !== "true" ? "拍をたどる" :
+        joined ? "灯の輪唱" : gift ? "森を聴く" : "聴き直す");
+      song.setAttribute("aria-label",song.textContent);
       ports.forEach((port,i) => {
         port.textContent = treeName(i);
         port.dataset.lit = String(lit(i));
+        port.dataset.beat = "";
         port.dataset.level = String(levels[i]);
-        const action = gift ? tr(lit(i) ? "灯がともった" : "灯をともす") : full ? tr("聴き直す") : tr("種を植える");
+        const action = joined ? tr("この音から輪唱する") : gift ? tr(lit(i) ? "灯がともった" : "灯をともす") : full ? tr("聴き直す") : tr("種を植える");
         port.setAttribute("aria-label",treeName(i) + "　" + action);
       });
       undo.hidden = !!gift || !tide.seeds.length;
@@ -4871,13 +4905,27 @@
     function land(i) {
       if (mode !== "inlet") return;
       if (lilies) for (const p of lilies.children) p.setAttribute("aria-current","false");
-      const phrase = Inlet.land(tide,gift,i);
+      const answer = Inlet.land(tide,gift,i);
+      const phrase = Inlet.round(tide,gift) || answer;
       inletStatus();
       play(phrase);
       return phrase;
     }
-    function replayInlet() {
-      const phrase = gift ? gift.notes : Forest.arrange(tide.seeds,"",[]).theme;
+    function replayInlet(stepByHand = false) {
+      const phrase = Inlet.round(tide,gift) || (gift ? gift.notes : Forest.arrange(tide.seeds,"",[]).theme);
+      // A silent player can inspect simultaneous voices at their own pace.
+      if (stepByHand && phrase.length) {
+        const times = [...new Set(phrase.map(n => n.at))];
+        beatCursor = (beatCursor + 1) % times.length;
+        const now = phrase.filter(n => n.at === times[beatCursor]);
+        ports.forEach((port,i) => {
+          port.dataset.beat = now.find(n => n.tree === i)?.voice || "";
+        });
+        const namesByVoice = { reply: "ナギ", water: "水路", child: "子どもの拍" };
+        const voices = now.map(n => (n.voice === "rain" ? "" : tr(namesByVoice[n.voice]) + " ") + treeName(n.tree));
+        $("inlet-help").textContent = (beatCursor+1) + " / " + times.length + "　" + voices.join("　+　");
+        return;
+      }
       sea?.replay(phrase);
       play(phrase);
     }
@@ -4893,7 +4941,6 @@
       $("inlet-exit").textContent = tr(inletOrigin.camera ? "池に戻る" : "戻る");
       openLilies();
       soundLabel();
-      inletStatus();
       try { sea = sailCove($("inlet-scene"), ports, tide, gift, land, () => exitInlet()); }
       catch (_) { sea = null; }
       // With no canvas, keep the three keyboard and touch destinations playable.
@@ -4936,7 +4983,12 @@
       };
       $("inlet-exit").onclick = () => exitInlet();
       inletSound.onclick = () => sound.click();
-      $("inlet-song").onclick = replayInlet;
+      $("inlet-song").onclick = () => {
+        if (mode !== "inlet" || !tide.seeds.length) return;
+        if (sound.dataset.on !== "true") return replayInlet(true);
+        inletStatus();
+        replayInlet();
+      };
       undo.onclick = () => {
         if (mode !== "inlet" || undo.hidden) return;
         tide.seeds.pop();
@@ -5116,6 +5168,7 @@
       if (canSail) {
         inletSound.textContent = sound.textContent;
         inletSound.disabled = sound.disabled;
+        if (mode === "inlet") inletStatus();
       }
       if (canWalk) {
         strollSound.textContent = sound.textContent;
@@ -5261,7 +5314,8 @@
       if (!viewpoints.hidden) lookFrom(view);
       go.textContent = tr(atlas ? "旅に戻る" : visiting ? "この音を連れていく" : scene.action);
       back.hidden = atlas || (!visiting && !home && step === 0);
-      back.textContent = tr(visiting ? "九つの庭" : home ? "もう一度沈む" : crossing ? "岸に戻る" : "前の景色");
+      const reentry = tide.lights ? "灯を連れて沈む" : "もう一度沈む";
+      back.textContent = tr(visiting ? "九つの庭" : home ? reentry : crossing ? "岸に戻る" : "前の景色");
       map.textContent = atlas ? tr("旅に戻る") : tr("九つの庭");
       close.textContent = tr(edge ? "縁に戻る" : "表紙に戻る");
       const position = mode !== "walk" || step >= 6 ? "" : "0" + (step + 1) + " / 06　";
@@ -5345,6 +5399,7 @@
       Preferences.sound = enable;
       if (Audio.on && Audio.playing !== enable) Audio.toggle();
       soundLabel(); Music.label();
+      if (enable && mode === "inlet") return replayInlet();
       if (enable) play();
     };
     hear.onclick = play;
@@ -5465,7 +5520,6 @@
     const memories = RECOLLECTIONS.filter(m => state.visits[m.id] > 0);
     const sub = document.querySelector(".hz-gate-sub");
     if (!sub) return;
-    document.querySelector(".hz-gate-guide")?.setAttribute("hidden", "");
     const panel = $("recollection");
     if (!panel || !memories.length) {
       sub.textContent = "また、来た。\n入口は、前より一段、深い。";
@@ -5527,7 +5581,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e75", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e76", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -5546,7 +5600,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e75", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e76", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -5657,7 +5711,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e75", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e76", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
@@ -5708,7 +5762,7 @@
       walk.hidden = false;
     }
     // すべての復元・描画・listener配線が成功してから、最後に入口をreadyへする。
-    if (gateNote) gateNote.textContent = "音あり推奨・片手で読める縦長";
+    if (gateNote) gateNote.textContent = "音は小さめに。いつでも消せます。";
     setupLanguage();
     gateEl.setAttribute("aria-busy", "false");
     gb.disabled = false;
