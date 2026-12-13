@@ -74,12 +74,13 @@ for (const route of ["go","read"]) {
   assert.equal(h.walks, Number(route==="go"));
   assert.equal(h.state.fromGarden.hz, 396);
 }
-for (const whale of [null, { hz:528, stones:[] }]) {
+for (let n=0;n<=3;n++) {
   const h = harness(false,true,true);
-  h.state.whale=whale;
+  if(n) h.state[n===3?"whale":"ripples"]={hz:528,stones:Array.from({length:n},(_,tree)=>({tree}))};
   h.walk.open({attuned:true});
-  assert.equal(h.$("path-wander").hidden, !whale);
-  assert.equal(h.$("path-keepsake").textContent.includes("鯨"), !!whale);
+  assert.equal(h.$("path-wander").hidden,n===0);
+  assert.equal(h.$("path-keepsake").textContent.includes("鯨"),n===3);
+  if(n===1 || n===2)assert.equal(h.$("path-wander").textContent,"波紋の池へ");
   h.click("back");
   assert.equal(h.dives, 1);
   assert.equal(h.walks, 1);
@@ -213,9 +214,10 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
 {
   const h = harness(false, true);
   h.walk.open();
-  h.click("wander");
-  assert(h.$("path-wander").disabled);
+  assert(h.$("path-wander").disabled, "the first tap already tried the canvas");
   assert(h.$("stroll").hidden);
+  assert.equal(h.$("passage").dataset.step, "0");
+  assert.deepEqual(h.notes, [396], "only the bamboo chime sounds on fallback");
   h.click("go");
   assert.equal(h.$("passage").dataset.step, "1", "the illustrated path still works without a canvas");
   assert.deepEqual(h.state, {});
@@ -428,6 +430,11 @@ for (const teach of [false,true]) {
   assert.equal(songs.at(-1).length, 6);
   assert.equal($("isle-1").dataset.beat,"");
   assert.deepEqual(state, {});
+  button("inlet-dive");
+  assert.equal($("path-back").textContent,"入江に戻る");
+  click("back");
+  assert.equal($("passage").dataset.mode,"inlet");
+  assert.deepEqual(state,{},"stepping back at the waterline starts no descent");
   button("inlet-dive"); click("go");
   assert.equal(h.dives, 1);
   assert.equal(state.fromGarden.hz, 417);

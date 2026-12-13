@@ -549,6 +549,7 @@ if (depths) {
 nonEmpty("lp.html");
 const lpHtml = read("lp.html");
 has(lpHtml, 'href="./"', "E22 LP links into the game (./)");
+has(lpHtml, 'href="./#listen"', "E81 LP links to the silent A/B screen");
 has(lpHtml, "assets/og-card.jpg", "E22 LP references the OG card");
 has(lpHtml, 'og:image:width" content="1200"', "E22 LP OG card declares 1200x630");
 assert(!lpHtml.includes("slice.js") && !lpHtml.includes("slice.css"), "E22 LP is self-contained (no game runtime deps)");
@@ -666,7 +667,7 @@ async function simulateBoot({ controller = null, register = "resolve", cachedUrl
   const listeners = { controllerchange: [] };
   const appended = [];
   const noteEl = { textContent: "", classList: { add() {}, remove() {} } };
-  const labelEl = { textContent: "沈む" };
+  const labelEl = { textContent: "物語を読む" };
   const gateButton = { disabled: true, clicks: [], querySelector: () => labelEl, addEventListener(type, fn) { this.clicks.push(fn); }, removeEventListener(type, fn) { this.clicks = this.clicks.filter((f) => f !== fn); } };
   const document = {
     baseURI: "https://example.test/hazama/",
@@ -750,7 +751,7 @@ const OLD = { scriptURL: "https://example.test/hazama/sw.js?v=e0" };
   assert(offline.reloads() === 1, "E56 boot: late activation after a failed takeover reloads automatically");
 
   const offlineCached = await simulateBoot({ controller: OLD, register: "reject", cachedUrls: fullShell });
-  assert(offlineCached.appended.length === 1 && offlineCached.labelEl.textContent === "沈む", "E56 boot: failed takeover with cached shell starts offline");
+  assert(offlineCached.appended.length === 1 && offlineCached.labelEl.textContent === "物語を読む", "E56 boot: failed takeover with cached shell starts offline");
 
   for (const [asset, cachedUrls] of [
     ["CSS", [currentCss, "slice.js?v=e0"]],
@@ -766,19 +767,19 @@ const OLD = { scriptURL: "https://example.test/hazama/sw.js?v=e0" };
 
   const stall = await simulateBoot();
   await stall.advance(19999);
-  assert(stall.labelEl.textContent === "沈む", "E56 boot: runtime stall timer is silent before 20s");
+  assert(stall.labelEl.textContent === "物語を読む", "E56 boot: runtime stall timer is silent before 20s");
   await stall.advance(1);
   assert(stall.labelEl.textContent === "再試行", "E56 boot: a stalled runtime script arms retry at 20s");
   const loaded = await simulateBoot();
   loaded.appended[0].onload();
   await loaded.advance(30000);
-  assert(loaded.labelEl.textContent === "沈む", "E56 boot: a loaded runtime clears the stall timer");
+  assert(loaded.labelEl.textContent === "物語を読む", "E56 boot: a loaded runtime clears the stall timer");
   // E57: 20s を過ぎて遅着した runtime は「再試行」状態（ラベル・reload listener）を引き継がない
   const late = await simulateBoot();
   await late.advance(20000);
   assert(late.labelEl.textContent === "再試行" && late.gateButton.clicks.length === 1, "E57 boot: stalled runtime arms retry first");
   late.appended[0].onload();
-  assert(late.labelEl.textContent === "沈む" && late.gateButton.clicks.length === 0 && late.gateButton.disabled === true,
+  assert(late.labelEl.textContent === "物語を読む" && late.gateButton.clicks.length === 0 && late.gateButton.disabled === true,
     "E57 boot: late runtime load disarms retry (label, listener, disabled until ready)");
   const lateCached = await simulateBoot({ controller: OLD, register: "reject" });
   assert(lateCached.labelEl.textContent === "再試行", "E57 boot: failed takeover arms retry");

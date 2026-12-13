@@ -1,7 +1,7 @@
 {
   "name": "Hazama 狭間",
   "short_name": "Hazama",
-  "description": "沈むほど戻りにくい。認識が合う者だけがΩへ潜る、没入の降下対話。",
+  "description": "月の石橋から池をのぞくと、水の都へ続く道がある。門を選び、地下で拾った音を庭に持ち帰る小さな探索ゲーム。",
   "start_url": ".",
   "scope": "./",
   "display": "standalone",
