@@ -42,7 +42,7 @@ function harness(old = false, missingCanvas = false) {
     performance: { now: () => time }, tr(s) { assert.ok(en[s], "missing translation: " + s); return s; },
     enter() { dives++; }, confirmThen() { dives++; }, descendAgain() {}
   };
-  const { walk, Forest, GardenPath } = vm.runInNewContext(passage + "\n({ walk: Passage, Forest, GardenPath })", context);
+  const { walk, Forest, GardenPath, Inlet } = vm.runInNewContext(passage + "\n({ walk: Passage, Forest, GardenPath, Inlet })", context);
   const click = control => {
     const button = typeof control === "string" ? $("path-" + control) : control;
     assert.ok(!button.hidden && !button.disabled);
@@ -50,7 +50,7 @@ function harness(old = false, missingCanvas = false) {
     button.onclick();
     assets.add($("path-art").src);
   };
-  return { $, click, walk, Forest, GardenPath, Audio, state, notes, songs, get dives() { return dives; } };
+  return { $, click, walk, Forest, GardenPath, Inlet, Audio, state, notes, songs, get dives() { return dives; } };
 }
 
 assert.equal(harness(true).walk, null, "a legacy title must still load");
@@ -222,3 +222,62 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
   }
 }
 console.log("528 stroll smoke PASS (banks, deck, guide, three koi, canvas fallback)");
+
+// The landing order is a musical phrase, including when several seeds share an island.
+const { Inlet } = harness();
+for (const seeds of phrases) {
+  const tide = Inlet.empty();
+  for (const tree of seeds) assert.equal(Inlet.land(tide, null, tree)[0].tree, tree);
+  Inlet.land(tide, null, 2);
+  assert.deepEqual(Array.from(tide.seeds), seeds, "a fourth tap only replays");
+  assert.deepEqual(Array.from(Inlet.grow(tide, null)), Array.from(arrange(seeds, "", []).levels));
+  for (const rain of phrases) for (const work of ["canal", "teach"]) {
+    const { levels, ending } = arrange(seeds, work, rain);
+    const gift = { levels, notes: ending, work };
+    const returned = Inlet.harvest(tide, { first: seeds });
+    const before = Array.from(levels);
+    for (const i of [1,1,2,0]) {
+      const echo = Inlet.land(returned, gift, i);
+      assert.equal(echo[0].tree, i);
+      assert.equal(echo[1]?.voice, ending.filter(n => n.tree === i && n.voice !== "rain").at(-1)?.voice);
+    }
+    assert.equal(returned.lights, 7);
+    assert.deepEqual(Array.from(Inlet.grow(returned, gift)), before, "lights never add water");
+    assert.equal(tide.lights, 0);
+  }
+}
+assert.equal(Inlet.lilies(0).length, 0);
+assert.deepEqual(Array.from(Inlet.lilies(3)), [4,3,5]);
+assert.equal(new Set(Inlet.lilies(9999)).size, 9);
+for (const teach of [false,true]) {
+  // The same flow remains playable with no canvas or pointer events.
+  const h = harness(), { $, click, state, songs } = h;
+  const button = id => click($(id));
+  h.walk.open();
+  if (teach) { click("map"); click($("path-grid").children[3]); }
+  click("inlet");
+  assert.equal($("passage").dataset.mode, "inlet");
+  button("isle-2"); button("inlet-undo");
+  assert($("inlet-train").hidden);
+  for (const i of [2,1,0]) button("isle-"+i);
+  button("inlet-song"); const theme = songs.at(-1);
+  assert.deepEqual(Array.from(theme, n => n.tree), [2,1,0]);
+  button("inlet-train"); assert.deepEqual(songs.at(-1), theme);
+  click("back"); click("map"); button("inlet-train");
+  assert.deepEqual(songs.at(-1), theme, "cancelling a forest visit preserves the planted order");
+  click("go"); click(teach ? "back" : "go");
+  for (const i of [1,0,2]) button("tree-"+i);
+  click("go"); const finale = songs.at(-1);
+  click("go");
+  assert.equal($("passage").dataset.mode, "inlet");
+  assert.deepEqual(songs.at(-1), finale);
+  assert($("inlet-undo").hidden);
+  for (const i of [2,0,2,1]) button("isle-"+i);
+  assert.deepEqual(state, {});
+  button("inlet-dive"); click("go");
+  assert.equal(h.dives, 1);
+  assert.equal(state.fromGarden.hz, 417);
+  assert.equal(state.fromInlet.lights, 7);
+  assert.equal(state.fromForest.work, teach ? "teach" : "canal");
+}
+console.log("tidal cove smoke PASS (27 melodies, 1,458 returns, lights, lilies, undo, cancel, dive)");

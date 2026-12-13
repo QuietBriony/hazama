@@ -110,6 +110,8 @@ function harness(reduced = false) {
   h.state.fromGarden = carried;
   const forest = { work: "teach", blooms: 3 };
   h.state.fromForest = forest;
+  const inlet = { lights: 5, seeds: [2,0,0], koi: 1 };
+  h.state.fromInlet = inlet;
   h.context.renderNode("zero"); h.advance(60000);
   direct.context.renderNode("zero"); direct.advance(60000);
   assert.ok(h.scene.textContent.startsWith(carried.echo));
@@ -118,10 +120,13 @@ function harness(reduced = false) {
   assert.equal(h.state.fromGarden, null);
   assert.equal(h.state.garden, carried);
   assert.equal(h.state.forest, forest);
+  assert.equal(h.state.inlet, inlet);
+  assert.equal(h.state.fromInlet, null);
   assert.equal(h.state.fromForest, null);
   h.context.renderNode("zero"); h.advance(60000);
   assert.equal(h.state.garden, null);
   assert.equal(h.state.forest, null);
+  assert.equal(h.state.inlet, null);
   assert.equal(h.state.cycle, 1);
   assert.ok(!h.scene.textContent.includes(carried.echo));
   assert.equal(JSON.stringify(h.context.DATA.nodes.zero), original);

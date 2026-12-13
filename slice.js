@@ -1392,7 +1392,9 @@
       state.fromGarden = null;
       state.forest = state.garden ? state.fromForest || null : null;
       state.fromForest = null;
-      if (state.garden) node = { ...node, lines: [{ who: "body", t: state.garden.echo }, ...node.lines] };
+      state.inlet = state.garden ? state.fromInlet || null : null;
+      state.fromInlet = null;
+      if (state.garden) node = { ...node, lines: [{ who: "body", t: state.garden.echo, lamps: state.inlet?.lights }, ...node.lines] };
     }
     if (typeof node.observer === "number" && node.observer > 0) state.observer = Math.max(state.observer, node.observer);
     applyAtmosphere(node);
@@ -1416,6 +1418,10 @@
       const p = document.createElement("p");
       p.className = "hz-line " + (WHO_CLASS[line.who] || "") + (line.cross ? " cross" : "") + (line.foreign ? " foreign" : "");
       p.lang = line._lang || "ja";
+      if (line.lamps) {
+        p.className += " cove-light";
+        for (let i=0; i<3; i++) if (line.lamps & (1<<i)) p.className += " lamp-" + i;
+      }
       if (line.foreign && line.mark) p.dataset.mark = Locale.english ? line.mark.replace("・深度", "· Depth ").replace("Ω 到達", "Ω").replace("浮上", "Surface").replace("／", " / ") : line.mark;
       return p;
     };
@@ -3683,7 +3689,7 @@
 
   // A perspective camera above a slightly arched deck. Paint the distant landscape
   // and the pond first. Plants are seeded ink cutouts, shared by land and reflection.
-  function paintGarden(canvas, ctx) {
+  function paintGarden(canvas, ctx, tide) {
     const { height, span, clamp } = GardenPath;
     const { sin, cos, abs, PI } = Math, tau = 2 * PI;
     let seed = 528;
@@ -3860,6 +3866,23 @@
     for (const [x,z,r] of [[-4.6,2,1.5],[-5,3,1.85],[-2.8,6,.94],[5.4,2,1],[5.8,2.45,.75],[5.7,7,1.4]]) {
       put(rocks[2],x,z,r,0);
     }
+    // Carry each lit island to the bridge, in its own color. No new random draws.
+    for(let i=0;i<3;i++) {
+      if(!(tide.lights & (1<<i))) continue;
+      const light = stamp(240,c=>{
+        const color=Inlet.colors[i];
+        glow(c,200,218,195,color+"bc");
+        c.fillStyle="#252334"; c.fillRect(193,255,14,145);
+        oval(c,200,213,70,85,color);
+        oval(c,200,213,41,76,"#fff9d6");
+        for(let j=0;j<7;j++) {
+          const w=70*Math.sqrt(1-((j-3)/4)**2);
+          c.fillStyle="#79562d70"; c.fillRect(200-w,150+j*21,2*w,3);
+        }
+        c.fillStyle="#322930"; c.fillRect(118,122,164,19); c.fillRect(128,288,144,15);
+      });
+      put(light,i===1 ? -1.24 : 1.24,1.5+i*2.6,1.24);
+    }
     const stars = Array.from({length:420},()=>[tau*rnd(), .08+rnd()*.95, rnd()]);
     const gravel = Array.from({length:1700},(_,i)=>{
       const x = rnd()*11-5.5, z = i%2 ? -rnd()*5.7 : span+rnd()*6.7;
@@ -4011,6 +4034,7 @@
         for(let i=0;i<3;i++) {
           const {x,y,phase:t}=GardenPath.koi(i,time);
           ctx.save(); ctx.translate(W*x,H*y);
+          if (tide.lights & (1<<i)) glow(ctx,0,0,unit*.15,Inlet.colors[i]+"bb");
           if (wave?.fish===i) glow(ctx,0,0,unit*.16,"#fff6a9bc");
           ctx.rotate(Math.atan2(-H*.18*sin(t),W*.21*cos(t)));
           ctx.scale(unit*.066,unit*.066); ctx.globalAlpha=.78;
@@ -4034,10 +4058,10 @@
     };
   }
 
-  function stroll528(origin, finish, ring) {
+  function stroll528(origin, finish, ring, tide, resume) {
     const canvas = $("stroll-scene"), ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return null;
-    const paint = paintGarden(canvas, ctx);
+    const paint = paintGarden(canvas, ctx, tide);
     const { guide, target, move, clamp, span, end, place } = GardenPath;
     const follow = $("stroll-follow"), water = $("stroll-water"), pad = $("stroll-pad");
     const label = $("stroll-place"), help = $("stroll-help");
@@ -4048,6 +4072,8 @@
     if (origin === "528-water_edge") Object.assign(p, { x:2.15, z:-1.35, yaw:-.09, tilt:-.12 });
     if (origin === "528-island_bridge") Object.assign(p, { x:-.2, z:-2.75, yaw:-.1 });
     if (origin === "528-far_shore") Object.assign(p, { z:end, yaw:Math.PI });
+    if (resume) Object.assign(p,resume);
+    const inletButton = $("stroll-inlet");
     let frame=0, last=0, time=0, until=0, wave, stop, drag, stick, dx=0, dz=0, active=true;
     const keys = new Set(), release = [];
     function listen(node, name, fn) {
@@ -4061,7 +4087,12 @@
     function status() {
       const bank = p.z>=span;
       write(label, p.peek ? "水鏡" : place(p.z));
-      write(help, p.peek ? "鯉に触れると、一匹ずつ違う音" : hint);
+      write(help, p.peek ? "鯉に触れると、一匹ずつ違う音" :
+        tide.lights && p.z<0 ? "入江の灯が、石橋にともった。" : hint);
+      if (inletButton) {
+        inletButton.hidden = !p.peek;
+        write(inletButton,tide.koi<0 ? "潮待ちの入江へ" : "鯉と入江へ");
+      }
       write(follow, p.peek ? "顔を上げる" : stop ? "立ち止まる" : bank ? "橋へ戻る" : "Aidaについていく");
       water.hidden = !!stop || p.z<0;
       write(water, p.peek ? "水の下へ" : bank ? "星の停まる駅へ" : "池をのぞく");
@@ -4113,6 +4144,7 @@
       const school=[0,1,2].map(i=>GardenPath.koi(i,time));
       const fish=school.findIndex(k=>Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,Math.min(w,h)*.093));
       wave={ x, y, age:0, fish };
+      if(fish>=0) tide.koi=fish;
       ring(school[fish]?.hz); wake();
     }
     listen(follow,"click",()=>{
@@ -4124,6 +4156,9 @@
         if(quiet) { Object.assign(p,{x:0,z:stop,yaw:0,tilt:0}); stop=null; ring(); }
       }
       status(); wake();
+    });
+    if (inletButton) listen(inletButton,"click",()=>{
+      if (p.peek) finish("inlet",{x:p.x,z:p.z,yaw:p.yaw,tilt:p.tilt,peek:true});
     });
     listen(water,"click",()=>{
       if (water.hidden) return;
@@ -4196,6 +4231,432 @@
       active=false; rest();
       for(const remove of release) remove();
       canvas.width=canvas.height=1;
+    };
+  }
+
+  // 417. A landing is the same note as a tree in the forest. Only the completed
+  // forest can change the canopy. Lighting an island never rewrites its rainfall.
+  const Inlet = (() => {
+    function empty() { return { seeds: [], lights: 0, koi: -1 }; }
+    function grow(tide, gift) {
+      const levels = [0, 0, 0];
+      if (gift) return gift.levels;
+      for (const i of tide.seeds) levels[i]++;
+      return levels;
+    }
+    function land(tide, gift, i) {
+      const reply = [{ tree: i, at: 0, voice: "rain" }];
+      if (gift) {
+        tide.lights |= 1 << i;
+        // Each tree answers with its own part of the actual duet.
+        const echo = gift.notes.filter(n => n.tree === i && n.voice !== "rain");
+        if (echo.length) reply.push({ ...echo[echo.length - 1], at: .28 });
+      } else if (tide.seeds.length < 3) {
+        tide.seeds.push(i);
+      }
+      return reply;
+    }
+    function harvest(tide, forest) {
+      return { seeds: forest.first.slice(), lights: 0, koi: tide.koi };
+    }
+    const colors = ["#98f2dd", "#ffdf91", "#ffb9b1"];
+    // The old spiral is the only source. Never persist island choices or flower taps.
+    function lilies(cycle) {
+      return [4,3,5,2,7,1,6,0,8].slice(0,Math.max(0,cycle|0));
+    }
+    return { empty, grow, land, harvest, colors, lilies };
+  })();
+
+  // The tide pool is drawn only while visiting. Cache the coast and each rooted
+  // island separately so travelling, reflections and growing do not redraw the trees.
+  function sailCove(canvas, ports, tide, gift, land, leave) {
+    const { PI, sin, cos, min, max } = Math, tau = PI * 2;
+    const quiet = REDUCED || Preferences.readingComfort;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return null;
+    const coast = document.createElement("canvas");
+    const islands = ports.map(() => document.createElement("canvas"));
+    const dawn = !!gift, canal = gift?.work === "canal";
+    let W, H, horizon, unit, loc, scale, now = 0, start = 0, last = 0, frame = 0;
+    let voyage, live = true, pointer, score = [];
+    let boat = { x: .5, y: .83 };
+    const clamp = n => min(1, max(0, n));
+    function dice(seed) {
+      return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    }
+    function dot(c, x, y, rx, ry, color, angle = 0) {
+      c.beginPath(); c.ellipse(x, y, rx, ry, angle, 0, tau);
+      c.fillStyle = color; c.fill();
+    }
+    function path(c, points, color, stroke = 0) {
+      c.beginPath();
+      for (const [x,y] of points) c.lineTo(x,y);
+      if (stroke) { c.lineWidth = stroke; c.strokeStyle = color; c.stroke(); }
+      else { c.closePath(); c.fillStyle = color; c.fill(); }
+    }
+    function glow(c,x,y,r,color) {
+      const g = c.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,color); g.addColorStop(1,color.slice(0,7)+"00");
+      c.fillStyle = g; c.fillRect(x-r,y-r,r*2,r*2);
+    }
+    function gradient(c, top, low, stops) {
+      const g = c.createLinearGradient(0,top,0,low);
+      stops.forEach(([f,color])=>g.addColorStop(f,color));
+      return g;
+    }
+    function coastLine() {
+      const c = coast.getContext("2d"), roll = dice(417);
+      const sky = dawn ? ["#142745","#935278","#ffae70"] : ["#07142d","#254975","#72d3c6"];
+      const water = dawn ? ["#f8ac72","#447c88","#123849"] : ["#61b7b8","#175475","#0b3448"];
+      c.fillStyle = gradient(c,0,horizon,[[0,sky[0]],[.62,sky[1]],[1,sky[2]]]);
+      c.fillRect(0,0,W,horizon+1);
+      for (let i=0;i<190;i++) {
+        const r = .22+roll()*.9;
+        dot(c,roll()*W,roll()*horizon,r,r,"#fff1c7bb");
+      }
+      const sun = W*.68, high = horizon*.55, radius = unit*.105;
+      glow(c,sun,high,radius*3.5,dawn?"#ffb96ace":"#b5f4ee9e");
+      dot(c,sun,high,radius,radius,dawn?"#ffe2a4":"#fff6d6");
+      for(let i=0;i<26;i++) {
+        dot(c,roll()*W,horizon*(.45+roll()*.54),W*roll()*.20,roll()*2+.25,"#ffebbe36");
+      }
+      for(let i=0;i<3;i++) {
+        const ridge = [[0,horizon+1]];
+        for(let x=0;x<W+5;x+=4) {
+          const u=x/W;
+          const y = .82+i*.083+sin(u*15+i*2)*.08+cos(u*35-i)*.025+roll()*.022;
+          ridge.push([x,horizon*y]);
+        }
+        path(c,[...ridge,[W,horizon+1]], ["#41476c73","#243758ba","#0a2939"][i]);
+      }
+      c.fillStyle = gradient(c,horizon,H,[[0,water[0]],[.18,water[1]],[.65,water[2]],[1,"#041923"]]);
+      c.fillRect(0,horizon,W,H-horizon);
+      for (let i=0;i<1800;i++) {
+        const t=roll(), x=roll()*W, y=horizon+(H-horizon)*t*t;
+        const lit=Math.abs(x-sun)<radius*(.32+roll()*t);
+        c.fillStyle=lit ? "#ffe6a26e" : i%3 ? "#b7e9d828" : "#031e334d";
+        c.fillRect(x,y,unit*(.008+roll()*.08),.5+roll()*1.1);
+      }
+      // The same railway crosses the mouth of the bay in both directions.
+      const rail = horizon*.92, width=W/14, top=rail+heightOfRail();
+      c.fillStyle="#172a3d"; c.fillRect(0,rail,W,top-rail);
+      for (let i=0;i<=14;i++) {
+        const x=width*i;
+        path(c,[[x-width*.36,top-.5],[x+width*.36,top-.5],[x+width*.056,top+width*.10],
+          [x+width*.044,horizon+6],[x-width*.044,horizon+6],[x-width*.056,top+width*.10]],"#182a39");
+        c.fillStyle="#0d334977"; c.fillRect(x-width*.04,horizon+6,width*.08,H*.033);
+        if(i%2) {
+          c.fillStyle="#133044"; c.fillRect(x,rail-9,1,9);
+          glow(c,x,rail-9,9,"#ffad52"); dot(c,x,rail-9,1.8,1.8,"#fff4ae");
+        }
+      }
+      for (const sign of [1,-1]) {
+        c.save(); c.translate(sign>0 ? 0 : W,0); c.scale(sign,1);
+        const count=37;
+        for(let i=count;i>=0;i--) {
+          const x=W*(.16*i/count+.018*sin(i*.7));
+          const y=horizon+H*(.025+(1-i/count)*.094+.015*sin(i));
+          const h=(.07+roll()*.16)*(1-i/count)*H;
+          c.fillStyle="#0c2330"; c.fillRect(x-2,y-h,4,h);
+          for(let a=0;a<5;a++) {
+            dot(c,x+(roll()-.5)*h*.7,y-h+roll()*h*.29,h*.27,h*.16,i%3?"#092933":"#113945");
+          }
+          dot(c,x,y,W*.04,unit*.033,"#0a2532");
+          for(let j=0;j<20;j++) {
+            const u=x+(roll()-.35)*unit*.12, v=y+unit*.037*(roll()-.75);
+            dot(c,u,v,unit*.025,unit*.009,j%5?"#155155":"#437a68",-roll()*.8);
+          }
+          dot(c,x,y+unit*.04,unit*.038,unit*.024,"#071f2a88");
+        }
+        c.restore();
+      }
+      for(let i=0;i<195;i++) {
+        const a=roll()-.5,x=(a<0 ? .085 : .915)*W+a*unit*.48,y=H*(.83+roll()*.19);
+        const len=unit*(.014+roll()*.083);
+        dot(c,x,y,len,len*.21,["#092c39","#091f2a","#15434a","#226265"][i%4],a*1.7);
+        if(i%6===0) dot(c,x,y,len*.14,len*.10,"#ffa679");
+      }
+      c.fillStyle=gradient(c,H*.88,H,[[0,"#04192300"],[1,"#041923"]]);
+      c.fillRect(0,H*.88,W,H*.12);
+    }
+    function heightOfRail() { return max(2,unit*.012); }
+    function island(i) {
+      const img=islands[i], rnd=dice(309+i*97);
+      img.width=img.height=512;
+      const c=img.getContext("2d"), color=Inlet.colors[i], level=Inlet.grow(tide,gift)[i];
+      c.translate(256,440); c.lineCap="round";
+      dot(c,0,-10,223,45,"#102c38");
+      dot(c,0,-23,215,41,dawn?"#c88a62":"#549294");
+      dot(c,0,-29,205,36,"#356451");
+      for(let j=0;j<68;j++) {
+        const a=tau*rnd(), x=195*cos(a), y=-25+sin(a)*32;
+        dot(c,x,y,6+rnd()*18,5+rnd()*9,j%2?"#182e37":"#284749");
+        dot(c,x,y-6,6+rnd()*9,2,"#c7dd917d");
+      }
+      for(let j=0;j<21;j++) {
+        const x=(rnd()-.5)*337;
+        dot(c,x,-50,8,9+rnd()*31,["#6eab6b","#83b766","#164e46"][j%3],rnd()-.55);
+      }
+      if (!level) {
+        glow(c,0,-78,79,color);
+        path(c,[[0,-113],[14,-80],[0,-55],[-14,-80]],"#fffbd9");
+        return;
+      }
+      // Roots stay on the sandbar as the stem and crown branch above them.
+      const size = min(1, .30+level*.14+(dawn ? .17 : 0));
+      c.translate(0,-26); c.scale(size,size);
+      const bend = [-34,6,42][i], tips=[];
+      for(let j=-3;j<=3;j++) {
+        const root=[[-4,-101],[j*25,-61],[j*36,-11],[j*46,-3]];
+        path(c,root,"#261e37",13);
+        path(c,root.map(([x,y])=>[x-4,y]),"#bd7851",3);
+      }
+      function twig(x,y,len,angle,depth) {
+        const u=x+len*sin(angle), v=y-len*cos(angle);
+        const limb=[[x,y],[(x+u)*.5+6,(y+v)*.5],[u,v]];
+        path(c,limb,"#262032",4+depth*4.7);
+        path(c,limb.map(([a,b])=>[a+depth*1.75,b]),"#e0a262",1+depth*.55);
+        if(depth===0) { tips.push([u,v]); return; }
+        twig(u,v,len*.73,angle-.32-rnd()*.48,depth-1);
+        twig(u,v,len*.77,angle+.32+rnd()*.43,depth-1);
+      }
+      path(c,[[0,0],[-8,-76],[bend,-130]],"#2c2332",30);
+      path(c,[[11,-5],[3,-76],[bend+8,-127]],"#b36445",5);
+      for(let a=-1;a<=1;a++) twig(bend,-130,70,a*.88,3);
+      const hues=[["#0a4945","#1b745a","#62b57e"],["#17494a","#56834b","#a0bc5f"],["#363357","#77516c","#bd7781"]][i];
+      for(const [x,y] of tips.sort((a,b)=>a[1]-b[1])) {
+        for(let j=0;j<80;j++) {
+          const a=tau*rnd(), r=Math.sqrt(rnd());
+          dot(c,x+cos(a)*54*r,y+sin(a)*35*r,8+rnd()*13,3+rnd()*5,
+            hues[j<37?0:j<68?1:2],sin(a)*.76);
+        }
+      }
+      if (dawn && level>=3) for(let j=0;j<52;j++) {
+        const [x,y]=tips[j%tips.length], u=x+(rnd()-.5)*69, v=y+(rnd()-.5)*47;
+        for(let n=0;n<5;n++) dot(c,u+5*cos(n*tau/5),v+5*sin(n*tau/5),4,4,color);
+        dot(c,u,v,3,3,"#fffbee");
+      }
+    }
+    function boatAt(t) {
+      if (!voyage) return boat;
+      const k=clamp(t/.78), u=k*k*(3-2*k);
+      const x=voyage.from.x+(boat.x-voyage.from.x)*u;
+      const y=voyage.from.y+(boat.y-voyage.from.y)*u+sin(u*PI)*.038;
+      return {x,y};
+    }
+    function train(t) {
+      const h=unit*.046, y=horizon*.92-h;
+      const travelled=clamp(t/3.6);
+      const x=(quiet ? .63 : (.04+travelled*.87))*W;
+      for(let j=0;j<3;j++) {
+        const left=x-h*2.75*j;
+        ctx.fillStyle="#163343"; ctx.fillRect(left,y,h*2.66,h);
+        ctx.fillStyle="#dd8350"; ctx.fillRect(left,y+h*.75,h*2.65,h*.11);
+        for(let k=0;k<4;k++) {
+          ctx.fillStyle="#ffdf80"; ctx.fillRect(left+h*(k*.60+.15),y+h*.17,h*.46,h*.44);
+        }
+      }
+      glow(ctx,x+h*2.6,y+h*.54,h*1.8,"#ffcc5e");
+    }
+    function bird(x,y,r,angle) {
+      ctx.save(); ctx.translate(x,y); ctx.scale(r,r);
+      const tip=.55+.32*sin(angle);
+      path(ctx,[[-1,-tip],[-.49,-.44],[0,-.03],[.46,-.49],[1,-tip],[.5,-.14],[.04,.18],[-.55,-.19]],"#ffe6bd");
+      dot(ctx,0,0,.13,.26,"#fff8da"); ctx.restore();
+    }
+    function lantern(x,y,r,color) {
+      glow(ctx,x,y,r*3.5,color+"99");
+      ctx.fillStyle=color;
+      ctx.fillRect(x-r*.78,y-r,r*1.56,2*r);
+      ctx.fillStyle="#fffbe2"; ctx.fillRect(x-r*.47,y-r*.78,r*.94,r*1.54);
+      ctx.fillStyle="#493537"; ctx.fillRect(x-r,y-r*1.1,2*r,r*.23);
+      ctx.fillRect(x-r,y+r*.88,2*r,r*.23);
+    }
+    function ferry(x,y,t) {
+      const r=unit*.14;
+      if (tide.koi>=0) {
+        const a=t*.88+.6;
+        ctx.save(); ctx.translate(x+cos(a)*r*.79,y+r*(.17+.21*sin(a)));
+        ctx.rotate(Math.atan2(.22*cos(a),-.79*sin(a)));
+        const fish=["#ffd681","#fa8a6c","#fff4da"][tide.koi];
+        glow(ctx,0,0,r*.41,fish+"70");
+        dot(ctx,0,0,r*.20,r*.075,fish);
+        path(ctx,[[-r*.34,-r*.09],[-r*.15,0],[-r*.34,r*.09]],fish);
+        dot(ctx,.08*r,0,r*.052,r*.053,"#e7553a"); ctx.restore();
+      }
+      ctx.save(); ctx.translate(x,y+r*.019*sin(t*3)); ctx.scale(r,r);
+      dot(ctx,0,.09,.64,.079,"#06172786");
+      // Aida keeps one lantern lit even before the first landing.
+      glow(ctx,.03,-.36,.63,"#ddff8873");
+      dot(ctx,.04,-.34,.145,.17,"#b8db60");
+      for(const n of [-1,1]) {
+        dot(ctx,.04+n*.054,-.37,.016,.027,"#1e3935");
+        dot(ctx,.04+n*.057,-.518,.072,.027,"#c4e86c",-n*.5);
+      }
+      path(ctx,[[.04,-.49],[.04,-.59],[-.006,-.64],[-.006,-.74]],"#ffe78f",.021);
+      path(ctx,[[.04,-.59],[.086,-.64],[.086,-.74]],"#ffe78f",.021);
+      path(ctx,[[-.64,-.27],[-.35,-.18],[.36,-.19],[.67,-.31],[.44,0],[-.33,0]],"#ac592f");
+      path(ctx,[[-.64,-.27],[.49,-.18],[-.33,-.04]],"#ffdf96");
+      path(ctx,[[.67,-.31],[.45,0],[-.33,0]],"#764339");
+      path(ctx,[[-.58,-.2],[.46,-.16],[.65,-.29]],"#ffc669",.03);
+      for (const n of [-1,1]) {
+        path(ctx,[[.16*n,-.29],[.57*n,.13]],"#e1b17d",.025);
+        dot(ctx,.57*n,.13,.11,.034,"#eabf89",n*.45);
+      }
+      ctx.restore();
+      lantern(x-r*.38,y-r*.34,r*.10,"#ffcb79");
+    }
+    function draw(elapsed) {
+      const t=quiet ? 0 : elapsed;
+      ctx.drawImage(coast,0,0,W,H);
+      if(tide.lights===7) train(t);
+      const travel=boatAt(quiet ? 2 : t);
+      for(let j=0;j<90;j++) {
+        const x=W*(.5+.48*sin(j*1.432)), y=horizon+((17*j*j+31*j)%101)/105*(H-horizon);
+        const a=(.52+.48*cos(t*2+j*5))*.62;
+        ctx.fillStyle="rgba(193,255,236,"+a+")"; ctx.fillRect(x+2*sin(j+t),y,unit*(.005+.021*a),1);
+      }
+      for (let i=0;i<3;i++) {
+        const [x,y]=loc[i], [u,v]=loc[(i+1)%3], color=Inlet.colors[i];
+        if(canal) {
+          const channel=[[x,y]];
+          for(let j=1;j<60;j++) {
+            const a=j/60;
+            const point=[x+(u-x)*a+unit*.036*sin(tau*a),y+(v-y)*a+sin(a*PI)*unit*.13];
+            channel.push(point);
+            if((j-Math.floor(t*17))%11===0) dot(ctx,...point,2.4,1.7,"#fffbd0");
+          }
+          channel.push([u,v]);
+          path(ctx,channel,"#6ef9da32",9); path(ctx,channel,"#a4ffe8ba",1.6);
+        } else if (dawn) {
+          const y0=y-unit*(.23+.035*i)+sin(t+i)*5;
+          bird(x+cos(t+i)*unit*.09,y0,unit*.047,t*3+i);
+          if(gift.notes.some(n=>n.voice==="child" && n.tree===i)) bird(x-unit*.06,y0+12,unit*.033,t*3.4);
+        }
+        const selected=voyage?.index===i;
+        const phase=selected && !quiet ? clamp(t/1.18) : 1;
+        const size=unit*(.34+.03*sin(i*PI/2))*(.87+.13*phase);
+        dot(ctx,x,y,unit*.164,unit*.036,"#4ec1ae4a");
+        for(let j=0;j<3;j++) {
+          const a=(j*.333+t*.38)%1;
+          ctx.beginPath(); ctx.ellipse(x,y,unit*(.16+.038*a),unit*(.032+.018*a),0,0,tau);
+          ctx.globalAlpha=.7*(1-a); ctx.strokeStyle=color; ctx.lineWidth=1.3; ctx.stroke();
+        }
+        ctx.globalAlpha=1;
+        ctx.save(); ctx.translate(x,y); ctx.scale(1,-.53); ctx.globalAlpha=.29;
+        ctx.drawImage(islands[i],-size/2,-size*.86,size,size);
+        ctx.restore();
+        ctx.drawImage(islands[i],x-size/2,y-size*.86,size,size);
+        if(tide.lights & (1<<i)) lantern(x+unit*.104,y-unit*.086,unit*.024,color);
+        if(!quiet) for(const note of score) {
+          const age=(t-note.at)/.55;
+          if(note.tree!==i || age<0 || age>1) continue;
+          ctx.save(); ctx.globalAlpha=1-age;
+          glow(ctx,x,y-unit*.08,unit*.19,color);
+          ctx.beginPath(); ctx.ellipse(x,y,unit*(.13+.12*age),unit*(.04+.05*age),0,0,tau);
+          ctx.strokeStyle=color; ctx.lineWidth=2.5; ctx.stroke(); ctx.restore();
+        }
+        if(phase<1) {
+          for(let j=0;j<21;j++) {
+            const a=phase*PI;
+            dot(ctx,x+sin(j*2.4)*unit*phase*.15,y-unit*(.06+phase*(.17+sin(j)*.14)),2*sin(a),2*sin(a),color);
+          }
+        }
+      }
+      if(voyage && !quiet && t<1.65) {
+        const x=travel.x*W, y=travel.y*H;
+        for(let j=0;j<6;j++) {
+          const k=clamp((t-j*.06)/.78), tail=boatAt(k*.78);
+          ctx.beginPath(); ctx.ellipse(tail.x*W,tail.y*H+2,unit*(.06+j*.016),unit*(.011+j*.009),0,0,tau);
+          ctx.strokeStyle="rgba(175,243,241,"+(1-j/6)*.46*clamp(1.65-t)+")"; ctx.lineWidth=1; ctx.stroke();
+        }
+        if(voyage.index<0) glow(ctx,x,y,unit*.14,"#7dcfda52");
+      }
+      ferry(travel.x*W,travel.y*H,t);
+    }
+    function pause() {
+      cancelAnimationFrame(frame); frame=0; pointer=null;
+    }
+    function tick(clock) {
+      frame=0;
+      if(!live || document.hidden) return;
+      now=quiet ? 4 : max(0,(clock-start)/1000);
+      draw(now);
+      if(!quiet && now<3.8) frame=requestAnimationFrame(tick);
+    }
+    function render() {
+      cancelAnimationFrame(frame); frame=0;
+      if (!live || document.hidden) return;
+      start=performance.now();
+      tick(start);
+    }
+    function resize() {
+      if(!live || (W===canvas.clientWidth && H===canvas.clientHeight)) return;
+      W=canvas.clientWidth; H=canvas.clientHeight;
+      if(!W || !H) return;
+      scale=min(2,window.devicePixelRatio||1,1500/max(W,H));
+      canvas.width=coast.width=Math.round(W*scale); canvas.height=coast.height=Math.round(H*scale);
+      ctx.setTransform(scale,0,0,scale,0,0);
+      coast.getContext("2d").setTransform(scale,0,0,scale,0,0);
+      unit=min(W*.86,H*.71,480); horizon=H*.31;
+      loc=ports.map(port=>[port.offsetLeft,port.offsetTop-3]);
+      coastLine();
+      voyage=null;
+      render();
+    }
+    function cross(x,y,index) {
+      const from=boatAt(now);
+      boat={x,y}; voyage={from,index};
+      render();
+    }
+    function visit(i) {
+      score=land(i);
+      island(i);
+      const [x,y]=loc[i];
+      cross(x/W+(i===0 ? .16 : i===2 ? -.16 : 0),min(.90,y/H+.17),i);
+    }
+    function water(e) {
+      const r=canvas.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;
+      if(e.type==="pointerdown") {
+        for(let i=0;i<3;i++) {
+          const [u,v]=loc[i];
+          if(Math.abs(x-u)<unit*.14 && y>v-unit*.26 && y<v+10) { visit(i); return; }
+        }
+        pointer=e.pointerId; canvas.setPointerCapture(pointer);
+      }
+      if(pointer!==e.pointerId) return;
+      if(e.type==="pointermove" && e.timeStamp-last<42) return;
+      last=e.timeStamp;
+      score=[];
+      cross(max(.09,min(.91,x/W)),max(.36,min(.89,y/H)),-1);
+    }
+    const listeners=[];
+    function bind(el,name,fn) {
+      el.addEventListener(name,fn);
+      listeners.push(()=>el.removeEventListener(name,fn));
+    }
+    const release=e=>{ if(pointer===e.pointerId) pointer=null; };
+    const observer=window.ResizeObserver && new ResizeObserver(resize);
+    ports.forEach((p,i)=>{ island(i); bind(p,"click",()=>visit(i)); });
+    resize();
+    observer?.observe(canvas);
+    bind(window,"resize",resize);
+    bind(window,"pagehide",pause);
+    bind(window,"pageshow",resize);
+    bind(document,"visibilitychange",()=>document.hidden ? pause() : resize());
+    bind(window,"keydown",e=>{
+      if(e.key==="Escape") { e.preventDefault(); if(!e.repeat) leave(); }
+    });
+    for(const event of ["pointerdown","pointermove"]) bind(canvas,event,water);
+    for(const event of ["lostpointercapture","pointercancel","pointerup"]) bind(canvas,event,release);
+    return {
+      undo() { ports.forEach((p,i)=>island(i)); voyage=null; score=[]; render(); },
+      replay(notes) { voyage=null; score=notes; render(); },
+      stop() {
+        live=false; pause(); observer?.disconnect();
+        for(const remove of listeners) remove();
+        canvas.width=canvas.height=1;
+      }
     };
   }
 
@@ -4289,7 +4750,7 @@
     const wander = $("path-wander"), stroll = $("stroll"), strollSound = $("stroll-sound");
     const canWalk = !!($("stroll-scene")?.getContext && wander && stroll && strollSound && $("stroll-exit"));
     let stopStroll, beforeStroll;
-    function exitStroll(destination) {
+    function exitStroll(destination, camera) {
       if (!beforeStroll) return;
       stopStroll?.();
       stopStroll = null;
@@ -4297,6 +4758,10 @@
       dialog.setAttribute("aria-labelledby", "passage-title");
       const previous = beforeStroll;
       beforeStroll = null;
+      if (destination === "inlet" && canSail) {
+        inletOrigin = { ...previous, camera };
+        return openInlet();
+      }
       if (destination === "station") {
         inspecting = gardens.find(g => g.hz === 528);
         show("visit", false, viewpoints.lastElementChild);
@@ -4310,27 +4775,181 @@
       show(previous.mode, false, previous.view);
       wander.focus({ preventScroll: true });
     }
+    function origin() {
+      const view = (mode === "visit" && inspecting.hz === 528 && viewpoints.querySelector('[aria-current="true"]')) || viewpoints.firstElementChild;
+      return { mode, view };
+    }
+    function enterStroll(previous, camera) {
+      beforeStroll = previous;
+      mode = dialog.dataset.mode = "stroll";
+      currentHz = 528;
+      dialog.scrollTop = 0;
+      dialog.setAttribute("aria-labelledby", "stroll-place");
+      stroll.hidden = false;
+      soundLabel();
+      try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, hz => play(null, false, hz), tide, camera); }
+      catch (_) { stopStroll = null; }
+      if (!stopStroll) { exitStroll(); wander.disabled = true; return; }
+      play();
+    }
     if (canWalk) {
       wander.onclick = () => {
-        if (!active() || wander.hidden || beforeStroll) return;
-        const view = mode === "visit" ? viewpoints.querySelector('[aria-current="true"]') : viewpoints.firstElementChild;
-        beforeStroll = { mode, view };
-        mode = dialog.dataset.mode = "stroll";
-        currentHz = 528;
-        dialog.scrollTop = 0;
-        dialog.setAttribute("aria-labelledby", "stroll-place");
-        stroll.hidden = false;
-        soundLabel();
-        try { stopStroll = stroll528(view.dataset.view, exitStroll, hz => play(null, false, hz)); }
-        catch (_) { stopStroll = null; }
-        if (!stopStroll) { exitStroll(); wander.disabled = true; return; }
-        play();
+        if (active() && !wander.hidden && !beforeStroll) enterStroll(origin());
       };
       $("stroll-exit").onclick = () => exitStroll();
       strollSound.onclick = () => sound.click();
     }
     const names = ["雫", "風", "星"];
     let forest, gift;
+    const inlet = $("inlet"), sail = $("path-inlet"), inletSound = $("inlet-sound");
+    const ports = [$("isle-0"), $("isle-1"), $("isle-2")];
+    const undo = $("inlet-undo"), train = $("inlet-train"), bridge = $("inlet-bridge"), dive = $("inlet-dive");
+    const canSail = canBoard && [inlet, sail, inletSound, undo, train, bridge, dive, ...ports,
+      $("inlet-name"), $("inlet-help"), $("inlet-song"), $("inlet-scene"), $("inlet-sea"), $("inlet-exit")].every(Boolean);
+    let tide, inletOrigin, sea;
+    const lilies = $("inlet-lilies");
+    function openLilies() {
+      if (!lilies) return;
+      lilies.replaceChildren();
+      const petals = ["#a9efc0","#91dfef","#f7b5c6","#c6ed78","#e8b4ff","#f0dc9b","#ffad79","#a8bbfe","#fff7dd"];
+      const places = [[8,0],[92,0],[22,1],[78,1],[36,0],[64,0],[8,1],[92,1],[36,1]];
+      const flowers = Inlet.lilies(state.cycle);
+      flowers.forEach((index,i)=>{
+        const lily = document.createElement("button"), garden = gardens[index];
+        lily.type = "button";
+        lily.className = "lily";
+        const [x,row]=places[i];
+        lily.style.left=x+"%";
+        lily.style.setProperty("--row",row ? "var(--lower)" : "var(--upper)");
+        lily.style.setProperty("--petal",petals[i]);
+        lily.setAttribute("aria-label",tr("睡蓮")+"　"+tr(garden.name)+"　"+garden.hz+" Hz");
+        for(let j=-3;j<=3;j++) {
+          const petal=document.createElement("i");
+          petal.style.transform="rotate("+(j*24-8)+"deg)";
+          lily.appendChild(petal);
+        }
+        lily.onclick=()=>{
+          if(mode!=="inlet") return;
+          for (const p of lilies.children) p.setAttribute("aria-current",String(p===lily));
+          const caption=tr(garden.name)+"　·　"+garden.hz+" Hz";
+          if (tide.seeds.length) $("inlet-help").textContent=caption;
+          else {
+            $("inlet-song").textContent=caption;
+            $("inlet-song").setAttribute("aria-label",caption);
+          }
+          play(null,false,garden.hz);
+        };
+        lilies.appendChild(lily);
+      });
+    }
+    function inletStatus() {
+      const full = tide.seeds.length === 3;
+      const lit = i => !!(tide.lights & (1 << i));
+      const levels = Inlet.grow(tide,gift);
+      inlet.dataset.home = String(!!gift);
+      $("inlet-help").textContent = tr(!gift ? (full ? "植えた順に、森で雨が降る。" : "島に触れて、好きな順に三粒植える。") :
+        tide.lights === 7 ? "三つの灯を追って、列車が橋を渡る。" :
+        gift.work === "teach" ? "ナギの拍に鳥が応える。島に触れて灯をともす。" : "水路が海まで届いた。島に触れて灯をともす。");
+      $("inlet-song").disabled = !tide.seeds.length;
+      $("inlet-song").textContent = !tide.seeds.length ? tr(state.cycle ? "睡蓮に触れると、庭の音" : "水をなぞって、小舟を動かす") :
+        gift ? tr("庭に運ぶ灯") + "　" + ports.map((_,i) => lit(i) ? "✧" : "◌").join("　") :
+        tr("森の三拍") + "　" + lineOfRain(tide.seeds);
+      $("inlet-song").setAttribute("aria-label",(tide.seeds.length ? tr("聴き直す")+"　" : "") + $("inlet-song").textContent);
+      ports.forEach((port,i) => {
+        port.textContent = treeName(i);
+        port.dataset.lit = String(lit(i));
+        port.dataset.level = String(levels[i]);
+        const action = gift ? tr(lit(i) ? "灯がともった" : "灯をともす") : full ? tr("聴き直す") : tr("種を植える");
+        port.setAttribute("aria-label",treeName(i) + "　" + action);
+      });
+      undo.hidden = !!gift || !tide.seeds.length;
+      train.hidden = !full;
+      train.textContent = tr(gift ? "森を再訪する" : "三拍を森へ届ける");
+      bridge.hidden = !canWalk || wander.disabled || !tide.lights;
+      dive.hidden = !full;
+    }
+    function land(i) {
+      if (mode !== "inlet") return;
+      if (lilies) for (const p of lilies.children) p.setAttribute("aria-current","false");
+      const phrase = Inlet.land(tide,gift,i);
+      inletStatus();
+      play(phrase);
+      return phrase;
+    }
+    function replayInlet() {
+      const phrase = gift ? gift.notes : Forest.arrange(tide.seeds,"",[]).theme;
+      sea?.replay(phrase);
+      play(phrase);
+    }
+    function openInlet() {
+      closeForest();
+      mode = dialog.dataset.mode = "inlet";
+      currentHz = 417;
+      dialog.dataset.step = "";
+      dialog.scrollTop = 0;
+      dialog.setAttribute("aria-labelledby", "inlet-name");
+      inlet.hidden = false;
+      $("inlet-sea").setAttribute("aria-label",tr("三つの小島"));
+      $("inlet-exit").textContent = tr(inletOrigin.camera ? "池に戻る" : "戻る");
+      openLilies();
+      soundLabel();
+      inletStatus();
+      try { sea = sailCove($("inlet-scene"), ports, tide, gift, land, () => exitInlet()); }
+      catch (_) { sea = null; }
+      // With no canvas, keep the three keyboard and touch destinations playable.
+      for (const [i,port] of ports.entries()) port.onclick = sea ? null : () => land(i);
+      $("inlet-name").focus({ preventScroll: true });
+      replayInlet();
+    }
+    function closeInlet() {
+      sea?.stop();
+      sea = null;
+      lilies?.replaceChildren();
+      Audio.stopForest();
+      inlet.hidden = true;
+      dialog.setAttribute("aria-labelledby","passage-title");
+    }
+    function exitInlet(to) {
+      if (mode !== "inlet") return;
+      closeInlet();
+      if (to === "forest") {
+        stationOrigin = { mode: "inlet", hz: 417 };
+        return startForest();
+      }
+      const previous = inletOrigin;
+      inletOrigin = null;
+      if (to === "dive") {
+        selected = gardens.find(g => g.hz === 417);
+        step = 6;
+        return show("walk");
+      }
+      if (to === "bridge") return enterStroll(previous, { x:0, z:-3.9, yaw:0, tilt:0, peek:false });
+      if (previous.camera) return enterStroll(previous,previous.camera);
+      show(previous.mode,false,previous.view);
+      sail.focus({ preventScroll: true });
+    }
+    if (canSail) {
+      sail.onclick = () => {
+        if (!active() || sail.hidden || mode === "inlet") return;
+        inletOrigin = origin();
+        openInlet();
+      };
+      $("inlet-exit").onclick = () => exitInlet();
+      inletSound.onclick = () => sound.click();
+      $("inlet-song").onclick = replayInlet;
+      undo.onclick = () => {
+        if (mode !== "inlet" || undo.hidden) return;
+        tide.seeds.pop();
+        inletStatus();
+        sea?.undo();
+        Audio.stopForest();
+        if (tide.seeds.length) replayInlet();
+        else ports[0].focus();
+      };
+      train.onclick = () => { if (!train.hidden) exitInlet("forest"); };
+      bridge.onclick = () => { if (!bridge.hidden) exitInlet("bridge"); };
+      dive.onclick = () => { if (!dive.hidden) exitInlet("dive"); };
+    }
     function closeForest() {
       if (!canBoard) return;
       Forest.stop();
@@ -4341,12 +4960,16 @@
       go.disabled = back.disabled = false;
     }
     function startForest() {
-      forest = { phase: "seed", first: [], work: "", rain: [], hz: stationOrigin.hz, low: false };
+      const fromInlet = stationOrigin.mode === "inlet";
+      forest = { phase: "seed", first: fromInlet ? tide.seeds.slice() : [], work: "", rain: [], hz: stationOrigin.hz, low: false, fromInlet };
       mode = "forest";
       dialog.dataset.mode = mode;
       art.hidden = true;
       map.hidden = grove.hidden = score.hidden = false;
-      map.textContent = tr("駅に戻る");
+      map.textContent = tr(fromInlet ? "入江に帰る" : "駅に戻る");
+      if (canWalk) wander.hidden = true;
+      if (canSail) sail.hidden = true;
+      station.hidden = touch.hidden = viewpoints.hidden = keepsake.hidden = true;
       currentHz = forest.hz;
       forestScene();
     }
@@ -4380,6 +5003,11 @@
         heading = "三滴の雨";
         lines = ["汽笛が鳴りやむまで、この星では三晩だ。", "ミオが私の掌に、雨を三滴だけくれた。"];
         hint = tr(full ? "その順で、ミオが桶の縁をたたいた。" : "木に触れて雨を落とす。同じ木にも、何度でも。");
+        if (forest.fromInlet && full) {
+          heading = "入江の三拍";
+          lines = ["小舟の底を、三度、雨がたたいた。"];
+          hint = tr("「一滴戻す」で、最後の音を選び直せる。");
+        }
         next = "ミオに聴かせる"; alt = "一滴戻す";
       } else if (plan) {
         heading = "明日の仕事";
@@ -4403,6 +5031,7 @@
         hint = tr("花") + "　" + blooms + " / 3";
         if (learned) hint += "　·　" + tr("子どもの拍") + "　" + treeName(ending[6].tree);
         next = "帰りの列車に乗る"; alt = "もうひとつの夜"; third = low ? "丘から見る" : "水ぎわから見る";
+        if (stationOrigin.mode === "inlet") next = "入江に帰る";
       }
       title.textContent = tr(heading);
       $("path-verse").textContent = lines.map(s => tr(s)).join("\n");
@@ -4434,7 +5063,9 @@
         const line = work === "teach" ?
           (blooms === 3 ? "ナギのあとから、もう一人、拍を返した。" : "小さな手が覚えた拍が、水面をひとつ鳴らした。") :
           (blooms === 3 ? "窓をすべる一滴の中に、三つの花が映っていた。" : "靴の底に、まだ川が流れている。");
-        gift = { line, blooms, work, hz: forest.hz, notes: forest.notes };
+        gift = { line, blooms, work, hz: forest.hz, notes: forest.notes, levels: forest.levels.slice() };
+        tide = Inlet.harvest(tide,forest);
+        if (stationOrigin.mode === "inlet") return openInlet();
         return show(stationOrigin.mode, false, stationOrigin.view);
       }
       if (phase === "dawn" && button === ride) {
@@ -4442,11 +5073,12 @@
       } else if (phase === "dawn" || (phase === "night" && button === ride)) {
         Object.assign(forest, { phase: "plan", work: "", rain: [], low: false });
       } else if (phase === "plan") {
-        if (button === ride) { forest.phase = "seed"; first.length = 0; }
+        if (button === ride) { forest.phase = "seed"; forest.fromInlet = false; first.length = 0; }
         else { forest.phase = "night"; forest.work = button === go ? "canal" : "teach"; }
       } else {
         const drops = phase === "seed" ? first : rain;
         if (button === back) {
+          if (phase === "seed") forest.fromInlet = false;
           drops.pop();
           return forestScene("undo");
         }
@@ -4481,6 +5113,10 @@
         Music.needsResume() ? "音を再開" : Preferences.sound ? "音あり" : "音なし");
       const audible = supported && Preferences.sound && Audio.volume > 0 && !Music.needsResume();
       sound.dataset.on = String(audible);
+      if (canSail) {
+        inletSound.textContent = sound.textContent;
+        inletSound.disabled = sound.disabled;
+      }
       if (canWalk) {
         strollSound.textContent = sound.textContent;
         strollSound.disabled = sound.disabled;
@@ -4496,7 +5132,8 @@
     function atWater() { return gift && mode === "walk" && step === 5; }
     function play(sequence, strike = false, pitch = currentHz) {
       if (document.hidden || !dialog.open) return;
-      const notes = forest && (Array.isArray(sequence) ? sequence : forest.notes);
+      const notes = mode === "inlet" ? (Array.isArray(sequence) ? sequence : null) :
+        forest && (Array.isArray(sequence) ? sequence : forest.notes);
       const overlap = strike && forest?.lastStrike;
       if (forest) {
         forest.lastStrike = strike;
@@ -4549,6 +5186,7 @@
       const parallel = stationOrigin.mode === "walk" && !bamboo;
       const tap = answer === "tap";
       mode = "station";
+      if (canSail) sail.hidden = true;
       if (canWalk) wander.hidden = true;
       dialog.dataset.mode = mode;
       dialog.dataset.step = answer;
@@ -4586,6 +5224,7 @@
       dialog.dataset.step = mode === "walk" ? String(step) : "";
       map.hidden = false;
       const departure = canBoard && mode === "walk" && step === 0;
+      if (canSail) sail.hidden = !(departure || home || (visiting && (scene.hz === 417 || (gift && scene.hz === 528))));
       station.hidden = !departure && (!home || state.activeTrunk !== "other");
       station.textContent = tr(departure ? "星の停まる駅へ" : "向かいの窓へ");
       frame.hidden = atlas;
@@ -4632,6 +5271,8 @@
     function leave(dive = false) {
       if (!dialog.open) return;
       if (beforeStroll) exitStroll();
+      if (mode === "inlet") closeInlet();
+      inletOrigin = null;
       const destination = edge;
       closeForest();
       dialog.close();
@@ -4641,6 +5282,7 @@
       if (!dive) return;
       state.fromGarden = selected;
       state.fromForest = gift;
+      state.fromInlet = tide;
       if (destination) confirmThen(destination.dive, descendAgain);
       else enter();
     }
@@ -4667,6 +5309,8 @@
       if (dialog.open) return;
       edge = destination;
       gift = edge ? state.forest : null;
+      const previous = edge && state.inlet;
+      tide = previous ? { ...previous, seeds:previous.seeds.slice() } : Inlet.empty();
       selected = state.garden || fork;
       step = !edge ? 0 : edge.attuned ? 9 : state.waiting?.covered ? 7 : 8;
       Audio.setGarden(true);
@@ -4677,10 +5321,15 @@
     dialog.addEventListener("cancel", e => {
       e.preventDefault();
       if (beforeStroll && e.cancelable) exitStroll();
+      else if (mode === "inlet" && e.cancelable) exitInlet();
       else leave();
     });
     station.onclick = () => { if (active()) visitStation(); };
-    map.onclick = () => forest ? visitStation(stationOrigin.answer) : show(mode === "map" ? "walk" : "map", false);
+    map.onclick = () => {
+      if (forest && stationOrigin.mode === "inlet") return openInlet();
+      if (forest) return visitStation(stationOrigin.answer);
+      show(mode === "map" ? "walk" : "map", false);
+    };
     go.onclick = touch.onclick = forward;
     back.onclick = () => {
       if (!active()) return;
@@ -4878,7 +5527,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e74", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e75", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -4897,7 +5546,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e74", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e75", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -4961,6 +5610,7 @@
   function clearRun() {
     state.garden = null; state.fromGarden = null;
     state.forest = null; state.fromForest = null;
+    state.inlet = null; state.fromInlet = null;
     state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.waiting = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
     Audio.setAxis(null);     // E21: 全消去/再起動で音の軸色も従来の地へ戻す
     lastPhase = "surface";   // A4: restart/forget でも跨ぎ検知を初期化（再降下で最初の跨ぎが効く）
@@ -5007,7 +5657,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e74", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e75", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
