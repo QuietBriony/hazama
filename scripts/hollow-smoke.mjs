@@ -84,8 +84,39 @@ for (const [id, node] of Object.entries(nodes)) {
 for (const [id, count] of [["A",3],["A",4],["Q",4],["Z",4],["Omega",3]]) inspect(plan(id,count,2));
 assert.equal(forms.size,5);
 assert.deepEqual([...memories].sort(),Object.keys(echoes).sort());
+// A frame can end a fraction of a step past a corner. The remaining
+// distance is too small to move, but that is not a collision.
+const guide = vm.runInNewContext([
+  "(room,stops,player,frames) => {",
+  extract(/    function advance\(x,y\) \{[\s\S]*?\n    \}/),
+  extract(/    function follow\(distance\) \{[\s\S]*?\n    \}/),
+  "  let done=false;",
+  "  function still(){return true;}",
+  "  function place(){}",
+  "  function finishWalk(){done=true;}",
+  "  for(const ms of frames) { if(done) break; follow(5.9*ms/1000); }",
+  "  return done;",
+  "}"
+].join("\n"), { Hollow:world, Math });
+function timedWalk(map,goal,deltas) {
+  const p={x:map.spawn.x,y:map.spawn.y,stride:0};
+  const path=route(map,p,goal);
+  assert.ok(guide(map,path,p,deltas), "did not finish " + map.id);
+  assert.ok(length(p,goal)<.006,"stopped at a turn " + map.id + " " + JSON.stringify([p.x,p.y]));
+}
+const shore=plan("B_soma",2,1);
+// 1,466.5 ms to the first bend. The last fraction used to cancel the walk.
+const cadence=Array.from({length:250},(_,i)=>i===87?16.5:(i+1)%3===0?16.6:16.7);
+timedWalk(shore,shore.gates[0],cadence);
+for(const id of Object.keys(nodes)) {
+  const map=plan(id,nodes[id].choices.length);
+  for(const ms of [1000/120,1000/60,1000/30,150]) {
+    timedWalk(map,map.gates[0],Array(Math.ceil(6500/ms)).fill(ms));
+  }
+}
 const start=plan("zero",2,1);
 const blocked=move(start,start.spawn,0,9);
 assert.ok(blocked.y < start.spawn.y+start.spawn.r && blocked.y > start.spawn.y);
 console.log("hollow smoke PASS ("+Object.keys(nodes).length+" rooms, "+styles.size+" palettes, "+
-  forms.size+" layouts, "+memories.size+" memories, "+walks+" walks)");
+  forms.size+" layouts, "+memories.size+" memories, "+walks+" walks, "+
+  (4*Object.keys(nodes).length+1)+" timed walks)");
