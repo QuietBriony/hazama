@@ -191,7 +191,10 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
   assert.deepEqual(h.state, {});
 }
 {
-  const { move, guide, target, height, place, span, middle, end, koi } = harness().GardenPath;
+  const { move, guide, target, height, place, atPier, span, middle, home, end, koi } = harness().GardenPath;
+  assert(!atPier({ z:home, yaw:0 }));
+  assert(!atPier({ z:middle, yaw:Math.PI }));
+  assert(!atPier({ z:home, yaw:Math.PI, peek:true }));
   const p = { x: 3, z: -.1, yaw: 0, tilt: 0 };
   move(p, 0, .2);
   assert.equal(p.z, 0, "water blocks walking");
@@ -203,19 +206,27 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
   for (const x of [-4.2, 0, 4.2]) {
     for (const z of [-5, 0, span, 13]) {
       const camera = { x, z, yaw: 3.8, tilt: -.23 };
-      for (const stop of [middle, end, middle]) {
+      const stops = z >= span ? [middle,home,middle,end] : [middle,end,middle,home];
+      for (const stop of stops) {
         assert.equal(target(camera), stop);
+        const returning = stop < camera.z;
         let done = false;
         for (let i = 0; i < 380 && !done; i++) {
           done = guide(camera, stop, .05);
           if (camera.z > 0 && camera.z < span) assert(Math.abs(camera.x) <= .97);
         }
         assert(done && camera.z === stop && camera.x === 0);
+        assert.equal(camera.yaw, returning ? Math.PI : 0);
+        assert.equal(atPier(camera), stop===home);
         assert(en[place(stop)]);
       }
     }
   }
   assert.deepEqual([0,1,2].map(i => koi(i,0).hz), [528,417,639]);
+  const chimes=html.match(/id="stroll-chimes"[\s\S]*?<\/div>/)[0];
+  assert.equal((chimes.match(/<button type="button">/g) || []).length,3);
+  for (const key of ["石を鳴らす","石を踏むか、印に触れて鳴らす","戻ると、逆から響く。",
+    "州浜へ戻る","小舟で入江へ。島に触れると、橋の音が変わる。","音声なし"]) assert(en[key]);
   for (const id of ["path-wander", "stroll-exit"]) {
     const name = html.match(new RegExp('id="' + id + '"[^>]*>([^<]+)'))[1];
     assert(en[name]);
@@ -225,6 +236,8 @@ console.log("528 stroll smoke PASS (banks, deck, guide, three koi, canvas fallba
 
 // The landing order is a musical phrase, including when several seeds share an island.
 const { Inlet } = harness();
+assert.deepEqual(Array.from(Inlet.bridge(Inlet.empty(),null).stones,s=>[s.tree,s.z,s.answer]),
+  [[0,1.5,""],[1,4.5,""],[2,7.5,""]]);
 {
   const { fish, current, dock } = harness().GardenPath;
   for (const [w,h,layout] of [[740,360,"side"],[420,420,"compact"],[320,568,"compact"],[390,844,"below"]]) {
@@ -286,6 +299,23 @@ for (const work of ["canal","teach"]) for (const order of phrases.filter(p => ne
   assert.equal(Inlet.round(tide,gift), null);
   Inlet.land(tide,gift,c);
   const notes = Inlet.round(tide,gift);
+  const { stones, cross } = Inlet.bridge(tide,gift);
+  const keys = steps => Array.from(steps, s=>s.tree);
+  assert.deepEqual(keys(stones),order);
+  assert.deepEqual(Inlet.phrase(cross(-3.9,11.8)),notes);
+  assert.deepEqual(keys(cross(11.8,-3.9)),[c,b,a]);
+  assert.deepEqual(keys(cross(-3.9,4.5)),[a,b]);
+  for (let n=0;n<6;n++) {
+    assert.deepEqual(keys(cross(4.5,4.45)),[]);
+    assert.deepEqual(keys(cross(4.45,4.55)),[]);
+    assert.deepEqual(keys(cross(4.55,4.5)),[]);
+  }
+  assert.deepEqual(keys(cross(4.5,11.8)),[c]);
+  assert.deepEqual(keys(cross(11.8,4.5)),[c,b]);
+  assert.deepEqual(keys(cross(4.5,-3.9)),[a]);
+  assert.deepEqual(keys(cross(-3.9,1.65)),[a]);
+  assert.deepEqual(keys(cross(1.65,1.95)),[]);
+  assert.deepEqual(keys(cross(1.95,1.35)),[a]);
   assert.equal(notes.length, 6);
   for (const [i,tree] of order.entries()) {
     const [call, answer] = notes.slice(2*i,2*i+2);
@@ -299,10 +329,25 @@ for (const work of ["canal","teach"]) for (const order of phrases.filter(p => ne
   const previous = tide.order;
   Inlet.land(tide,gift,b);
   assert.deepEqual(Array.from(tide.order), [b,a,c]);
+  assert.deepEqual(keys(Inlet.bridge(tide,gift).stones),[b,a,c]);
   assert.deepEqual(Array.from(previous), order);
   assert.equal(tide.lights, 7);
   assert.equal(Inlet.harvest(tide, { first: [0,0,0] }).order.length, 0);
 }
+for (const seeds of phrases) {
+  const tide = { ...Inlet.empty(), seeds:seeds.slice() };
+  const bare = Inlet.bridge(tide,null);
+  assert.deepEqual(Array.from(bare.stones,s=>s.tree),seeds);
+  assert.equal(Inlet.phrase(bare.stones).length,3);
+  const gift={work:"teach",notes:[]};
+  Inlet.land(tide,gift,2);
+  const {stones}=Inlet.bridge(tide,gift);
+  assert.equal(new Set(stones.map(s=>s.tree)).size,3);
+  assert.equal(stones[0].tree,2);
+  assert.deepEqual(Array.from(Inlet.phrase(stones),n=>n.voice),["rain","reply","rain","rain"]);
+  assert.deepEqual(tide.seeds,seeds);
+}
+console.log("Singing bridge PASS (seeds, lit order, both voices, crossings and return)");
 assert.equal(Inlet.lilies(0).length, 0);
 assert.deepEqual(Array.from(Inlet.lilies(3)), [4,3,5]);
 assert.equal(new Set(Inlet.lilies(9999)).size, 9);

@@ -730,6 +730,9 @@ html:lang(en) .hz-crossroads button, html:lang(en) .hz-crossroads small { letter
   overscroll-behavior: contain; overflow-y: auto;
 }
 #passage::backdrop { background: #060e0e; }
+/* The opaque garden covers the entry art, its moving grain and the gate. */
+body:has(#passage[open]) > :is(.hz-bg, #gate) { visibility: hidden; }
+body:has(#passage[open]) :is(.hz-entry-space, .hz-grain) { animation-play-state: paused; }
 #passage [hidden] { display: none; }
 :where(#passage) button {
   font: inherit; color: inherit; min-height: 44px; border: 0; padding: 0 6px; background: none;
@@ -1138,6 +1141,33 @@ html:lang(ja) #inlet-help[data-guided="true"] { word-break: keep-all; overflow-w
 #stroll-sound::before { content: "♪"; margin-right: .45em; color: var(--gold); }
 #stroll-place { text-align: center; margin: 0; font: 1.05rem/1.5 var(--serif); letter-spacing: .12em; outline: none; }
 #stroll-place::before { content: "528  Hz"; display: block; color: #ffdfa0; font: .63rem/1.5 Georgia,serif; letter-spacing: .26em; }
+#stroll-chimes {
+  position: relative; grid-column: 1 / -1; justify-self: center;
+  display: flex; gap: 2px; align-items: center;
+}
+#stroll-chimes[hidden] { display: none; }
+#stroll-chimes::before {
+  content: ""; position: absolute; left: 10px; right: 10px; height: 1px;
+  background: linear-gradient(90deg,transparent,#ffdb9180 20% 80%,transparent);
+}
+#stroll #stroll-chimes button {
+  position: relative; display: grid; place-items: center; padding: 0;
+  width: 44px; height: 44px; color: var(--tone); border: none; background: none;
+}
+#stroll-chimes svg {
+  box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%; padding: 5px;
+  background: #0f1d30; border: 1px solid #cda77291; fill: none;
+  stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round;
+}
+#stroll-chimes [data-lit="true"] svg { border-color: currentColor; box-shadow: 0 0 12px -3px var(--tone); }
+#stroll-chimes button:is(:active,[data-beat="rain"]) svg {
+  color: #112034; background: var(--tone); border-color: #fff5cc;
+  box-shadow: 0 0 13px var(--tone); stroke-width: 2.2;
+}
+#stroll-chimes button:is([data-beat="reply"],[data-beat="water"]) svg {
+  box-shadow: 0 0 0 3px #132238, 0 0 0 4px var(--tone), 0 0 16px var(--tone);
+}
+#stroll-chimes button:focus-visible { outline: 2px solid #ffefbf; outline-offset: -2px; }
 .stroll-foot {
   grid-template-columns: auto 1fr; padding-block: 32px max(15px, env(safe-area-inset-bottom));
   background: linear-gradient(transparent, #03121be6);
@@ -1159,7 +1189,7 @@ html:lang(ja) #inlet-help[data-guided="true"] { word-break: keep-all; overflow-w
 .stroll-actions { grid-column: 2; display: grid; justify-items: end; gap: 8px; }
 #stroll .stroll-actions button { padding: 0 1.1em; letter-spacing: .04em; background: #071c26cc; }
 #stroll #stroll-follow { color: #ffe4a5; border-color: #ffd883b3; }
-#stroll[data-view="bridge"] #stroll-water {
+#stroll:is([data-view="bridge"],[data-view="pier"]) #stroll-water {
   color: #132331; background: #ffe5ae; border-color: #ffeac4; text-shadow: none;
   box-shadow: 0 0 24px #ffcd755e;
 }
@@ -1240,6 +1270,8 @@ html:lang(ja) #inlet-help[data-guided="true"] { word-break: keep-all; overflow-w
   #stroll-pad { width: 86px; }
   #stroll-help { position: absolute; bottom: 8px; left: 24%; right: 28%; }
   #stroll header { padding-block: max(4px, env(safe-area-inset-top)) 15px; }
+  #stroll-chimes { gap: 0; }
+  #stroll-chimes svg { width: 26px; height: 26px; padding: 3px; }
 }
 #passage[data-mode="station"] #path-ride {
   flex-basis: 100%; text-align: left; color: #ffe2a6;
