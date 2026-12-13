@@ -879,6 +879,93 @@ body:not(.reading-comfort) :is(.hz-gate-settings .hz-chip, .hz-gate-note:not(.is
 html:lang(en) #passage :is(#path-place, #passage-title, #path-verse, #path-go) { letter-spacing: .02em; }
 html:lang(en) #path-verse { line-height: 1.6; }
 
+/* ひと駅ぶんの森。木の絵と、その下の名札の両方を同じ鍵にする。 */
+#passage[data-step="0"] #path-station { order: 1; flex-basis: auto; }
+#passage[data-mode="station"] #path-ride {
+  flex-basis: 100%; text-align: left; color: #ffe2a6;
+  border-top: 1px solid var(--thread); font-family: var(--serif);
+  letter-spacing: .1em; margin-top: 3px;
+}
+#passage[data-mode="station"] #path-ride::before { content: "✦"; margin-right: .75em; }
+#passage[data-mode="station"] #path-ride::after { content: "　⟶"; }
+#passage[data-mode="forest"] { background: radial-gradient(ellipse at 34% 48%, #123847, #071829 53%, #050d18); }
+#passage[data-step="dawn"] { background: radial-gradient(ellipse at 35% 44%, #4b2d3c, #17192d 58%, #090e1c); }
+#passage[data-mode="forest"] #path-frame { aspect-ratio: 8 / 5; overflow: hidden; background: #112939; }
+#forest, #forest-sky { display: block; width: 100%; height: 100%; }
+#forest-keys {
+  position: absolute; inset: 8% 0 0;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+}
+#forest-keys button {
+  display: flex; flex-direction: column; align-items: center; justify-content: end;
+  color: #f0f9ee; padding: 0 0 clamp(15px, 2vw, 26px);
+  font: 500 clamp(.81rem, 1.6vw, 1rem)/1.4 var(--serif); letter-spacing: .06em;
+  text-shadow: 0 1px 4px #031225, 0 0 6px #020b13;
+  font-variant-numeric: tabular-nums; touch-action: manipulation; opacity: 1;
+}
+#forest-keys button::before {
+  content: ""; width: 8px; height: 8px; margin-bottom: .7em;
+  border: 1px solid #f9e8bf; transform: rotate(45deg); background: #192d44;
+  box-shadow: 0 0 5px #0009, 0 0 12px #fff5c6d1;
+}
+#forest-keys button:not([data-level="0"])::before { background: #ffe692; }
+#forest-keys button[data-level="3"] { color: #ffe298; }
+#forest-keys button:focus-visible { outline-offset: -4px; }
+#forest-keys button:enabled:is(:hover, :active, :focus-visible) {
+  background: linear-gradient(transparent 24%, #fffad508 68%, #f4c27242);
+}
+#forest-keys button:enabled:active::before { box-shadow: 0 0 12px 6px #fff1a9; }
+#forest-score { margin-top: 1em; border-top: 1px solid var(--thread); padding-top: .82em; }
+#forest-notes, #forest-hint {
+  margin: 0; font: 400 calc(.86rem * var(--reading-scale))/1.65 var(--serif);
+  text-wrap: pretty; overflow-wrap: anywhere;
+}
+#forest-notes { color: var(--gold); letter-spacing: .085em; white-space: pre-line; }
+#forest-hint { color: #c0dada; margin-top: .45em; }
+#passage[data-mode="forest"] #passage-title { font-size: clamp(1.5rem, 2.35vw, 2.12rem); }
+#passage[data-mode="forest"] .path-moves { gap: 6px 18px; margin-top: 1.2em; }
+#passage[data-mode="forest"] #path-go { scroll-margin-block: 1.25rem; }
+#passage[data-mode="forest"] .path-moves button:disabled { opacity: .48; }
+#passage[data-step="plan"] #path-back, #passage[data-mode="forest"] #path-go {
+  color: var(--gold); font-size: calc(.91rem * var(--reading-scale));
+  border: 1px solid #ddc3949c; padding: 11px 16px; background: #ffe6a608;
+  letter-spacing: .04em; border-radius: 3px;
+}
+#passage[data-mode="forest"] #path-go::after { display: none; }
+#passage[data-mode="forest"] #path-ride {
+  font-size: .83rem; color: #a6c9d1; padding-left: 1px; text-align: left;
+}
+#passage[data-mode="forest"] .path-moves button:enabled:hover { color: white; border-color: var(--gold); }
+#path-reflection {
+  position: absolute; left: 52.5%; top: 66%; transform: translate(-50%, -50%);
+  color: #fff8c1; text-shadow: 0 0 5px #ffe6a3, 0 0 16px #fff08b;
+  font-size: clamp(1.2rem, 3vw, 2.5rem); pointer-events: none; white-space: nowrap;
+}
+#path-reflection[data-work="canal"] { color: #c9f7ff; text-shadow: 0 0 6px #75f1ff, 0 0 15px #fff; }
+#path-keepsake { white-space: pre-line; }
+@media (max-width: 520px) {
+  #passage[data-mode="forest"] .path-page { gap: 10px; }
+  #passage[data-mode="forest"] #path-view { gap: 16px; }
+  #passage[data-mode="forest"] .path-moves { gap: 0 12px; margin-top: 12px; }
+  #passage[data-mode="forest"] #passage-title { margin: .25em 0 .35em; }
+  #passage[data-mode="forest"] #path-verse { line-height: 1.65; }
+  #passage[data-step="plan"] #path-back, #passage[data-mode="forest"] #path-go { padding: 9px 11px; }
+  #forest-score { margin-top: .65em; padding-top: .55em; }
+  #forest-notes, #forest-hint { font-size: calc(.83rem * var(--reading-scale)); }
+  #forest-keys button { padding-bottom: 11px; }
+  #passage[data-mode="forest"] #path-place { letter-spacing: .06em; }
+  html:lang(en) #passage[data-mode="forest"] :is(.path-bar, #forest-notes) { letter-spacing: 0; }
+}
+@media (max-height: 620px) and (max-width: 520px) {
+  #passage[data-mode="forest"] .path-page { gap: 7px; }
+  #passage[data-mode="forest"] #path-view { gap: 9px; }
+  #passage[data-mode="forest"] #passage-title { font-size: 1.25rem; margin: .2em 0; }
+  #passage[data-mode="forest"] #path-verse { font-size: calc(.9rem * var(--reading-scale)); line-height: 1.5; }
+  #passage[data-mode="forest"] #forest-score { padding-top: 5px; margin-top: 7px; }
+  #passage[data-mode="forest"] .path-moves { margin-top: 8px; gap: 0 8px; }
+  html:lang(en) #passage[data-step="plan"] :is(#path-go, #path-back) { font-size: calc(.83rem * var(--reading-scale)); padding-inline: 8px; }
+}
+
 .hz-settings-release { margin: 20px 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .hz-settings-release p { margin-block: 8px; }
 .hz-gate-sub { white-space: pre-line; }

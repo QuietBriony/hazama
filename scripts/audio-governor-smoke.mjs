@@ -236,8 +236,17 @@ for (const hz of [174,285,396,417,528,639,741,852,963]) {
   assert.equal(tone.frequency.value, hz);
   assert.equal(tone.connections[0].connections[0], gardenContext.compressors[0]);
 }
+const song = [
+  { tree: 0, voice: "rain", at: 0 }, { tree: 1, voice: "water", at: .16 },
+  { tree: 2, voice: "reply", at: .33 }, { tree: 0, voice: "child", at: 1.92 }
+];
+assert.ok(engine.forestSong(528, song));
+const band = gardenContext.oscillators.slice(-4);
+assert.deepEqual(band.map(t => t.frequency.value), [528, 330, 1584, 528]);
+assert.ok(band.every(t => t.connections[0].connections[0] === gardenContext.compressors[0]));
 engine.setVolume(0);
 assert.equal(engine.transientCount, 0);
+assert.equal(engine.forestSong(528, song), false);
 assert.equal(engine.chime(396), false);
 engine.setVolume(.5);
 engine.toggle();
@@ -245,8 +254,10 @@ assert.equal(engine.chime(528), false);
 await engine.toggle();
 courtyard.document.hidden = true;
 assert.equal(engine.chime(528), false);
+assert.equal(engine.forestSong(528, song), false);
 courtyard.document.hidden = false;
 engine.setGarden(false);
+assert.equal(engine.forestSong(528, song), false);
 assert.equal(engine.chime(852), false);
 assert.equal(courtyard.timers.size, 1, "underground pulse resumes once");
 assert.equal(courtyard.contexts.length, 1);

@@ -1390,6 +1390,8 @@
     if (id === "zero") {
       state.garden = state.fromGarden || null;
       state.fromGarden = null;
+      state.forest = state.garden ? state.fromForest || null : null;
+      state.fromForest = null;
       if (state.garden) node = { ...node, lines: [{ who: "body", t: state.garden.echo }, ...node.lines] };
     }
     if (typeof node.observer === "number" && node.observer > 0) state.observer = Math.max(state.observer, node.observer);
@@ -2495,6 +2497,7 @@
     ];
     function setGarden(active) {
       inGarden = active;
+      if (!active) clearTransients("forest", true);
       if (active) clearTransients(null, true);
       apply(false);
       schedulePulse();
@@ -2502,6 +2505,7 @@
     function chime(hz) {
       const cue = gardenCues.find(c => c.hz === hz);
       if (!cue || !inGarden || !on || !playing || !ctx || document.hidden || volume === 0) return false;
+      clearTransients("forest", true);
       clearTransients("garden", true);
       const osc = ctx.createOscillator(), env = ctx.createGain();
       const t = ctx.currentTime, end = t + cue.decayMs / 1000;
@@ -2513,6 +2517,31 @@
       osc.connect(env); env.connect(compressor);
       trackTransient([osc], [osc, env], env, "garden");
       osc.start(t); osc.stop(end);
+      return true;
+    }
+    // 雨と返事を一つの時計で予約する。音量・中断・同時発音数は地下と共用。
+    function forestSong(hz, notes, overlap = false) {
+      if (!inGarden || !on || !playing || !ctx || document.hidden || volume === 0) return false;
+      const cue = gardenCues.find(c => c.hz === hz);
+      if (!cue) return false;
+      clearTransients("garden", true);
+      // 木を続けてたたいても、直前の一拍に対する返事までは聴かせる。
+      if (!overlap) clearTransients("forest", true);
+      const root = hz < 240 ? hz * 2 : hz > 600 ? hz / 2 : hz;
+      const now = ctx.currentTime;
+      for (const { tree, at, voice } of notes) {
+        const water = voice === "water", reply = voice === "reply", child = voice === "child";
+        const osc = ctx.createOscillator(), env = ctx.createGain();
+        const t = now + at, end = t + (water ? .88 : reply ? 1.36 : 1.12);
+        osc.type = water || child ? "triangle" : "sine";
+        osc.frequency.setValueAtTime(root * [1, 1.25, 1.5][tree] * (water ? .5 : reply ? 2 : 1), t);
+        env.gain.setValueAtTime(0, t);
+        env.gain.linearRampToValueAtTime(cue.gain * (water ? .37 : child ? .5 : reply ? .32 : .74), t + .025);
+        env.gain.exponentialRampToValueAtTime(.0001, end);
+        osc.connect(env); env.connect(compressor);
+        trackTransient([osc], [osc, env], env, "forest");
+        osc.start(t); osc.stop(end);
+      }
       return true;
     }
     // E45/E46: same authored sounds and shared space; circuit changes small response details only.
@@ -2671,7 +2700,7 @@
       } catch (e) {}
     }
     return {
-      setGarden, chime,
+      setGarden, chime, forestSong, stopForest: () => clearTransients("forest", true),
       start, toggle, setVolume, setCircuitEnabled, pulseOnce: (a) => beat(a), respond, glitchHit, setAxis, breath, suspendForVisibility, dispose,
       get circuitEnabled() { return circuitEnabled; },
       get circuitState() { return circuit.frame; },
@@ -3280,6 +3309,338 @@
     return { startPrimary, cycle, setEnabled, label, needsResume };
   })();
 
+  // 「ひと駅ぶんの森」。夜ごとに同じ三拍から水量・絵・合奏を作り直す。
+  const Forest = (() => {
+    function arrange(first, work, rain) {
+      const levels = [0, 0, 0];
+      const theme = first.map((tree, i) => ({ tree, at: i * .56, voice: "rain" }));
+      const duet = [];
+      for (const tree of first) levels[tree]++;
+      rain.forEach((tree, i) => {
+        const learned = work === "teach";
+        const other = learned ? first[i] : (tree + 1) % 3;
+        levels[tree]++;
+        levels[other]++;
+        // 低い水音は一定の拍に沿い、ナギは少しずつ間を変えて応える。
+        const at = i * .64;
+        duet.push({ tree, at, voice: "rain" },
+          { tree: other, at: at + (learned ? [.30, .33, .28][i] : .16), voice: learned ? "reply" : "water" });
+      });
+      const blooms = levels.filter(n => n >= 3).length;
+      // 旅人が手を離した後、子どもは水の少ない木を聴く。これは雨を増やさない返事。
+      const ending = duet.slice();
+      if (work === "teach" && rain.length === 3) {
+        const start = (rain[2] + 1) % 3;
+        const tree = [start, (start + 1) % 3, (start + 2) % 3].find(i => levels[i] === Math.min(...levels));
+        ending.push({ tree, at: 1.92, voice: "child" });
+      }
+      return { levels, theme, duet, blooms, ending };
+    }
+
+    const xs = [192, 560, 928], tau = Math.PI * 2;
+    let frameId = 0, picture;
+    function stop() {
+      if (frameId) cancelAnimationFrame(frameId);
+      if (frameId && picture) picture.screen.drawImage(picture.still, 0, 0);
+      frameId = 0;
+      picture = null;
+    }
+    document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+    window.addEventListener("pagehide", stop);
+
+    // 枝先と葉群は同じ座標から育てる。枝ごとに乱数を分け、別の木は描き変えない。
+    function paint(c, screen, levels, work, phase, low, hz) {
+      const W = 1120, H = 700, dawn = phase === "dawn";
+      const horizon = low ? 258 : 380;
+      const rand = mulberry32(20261213 + hz);
+      function fade(a, b, colors) {
+        const g = c.createLinearGradient(0, a, 0, b);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        return g;
+      }
+      function disc(x, y, r, color) {
+        c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, tau); c.fill();
+      }
+      function halo(x, y, r, color) {
+        const g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color); g.addColorStop(1, "transparent");
+        disc(x, y, r, g);
+      }
+      function line(color, width) { c.strokeStyle = color; c.lineWidth = width; c.stroke(); }
+      function oval(x, y, w, h, color) {
+        c.beginPath(); c.ellipse(x, y, w, h, 0, 0, tau); c.fillStyle = color; c.fill();
+      }
+      c.lineCap = "round";
+      const sky = dawn ? ["#182447", "#865672", "#e89074", "#ffe29f"] :
+        phase === "night" ? ["#070d27", "#202855", "#604a78", "#faab86"] :
+        ["#061329", "#0b3550", "#2e7686", "#ffcb94"];
+      c.fillStyle = fade(0, horizon + 15, sky); c.fillRect(0, 0, W, H);
+      const moon = { x: low ? 724 : 730, y: low ? 86 : 128, r: low ? 39 : 57 };
+      const { x: mx, y: my, r: mr } = moon;
+      for (let i = 0; i < 360; i++) {
+        const x = rand() * W, y = rand() * horizon, r = .4 + Math.pow(rand(), 6) * 2;
+        disc(x, y, r, i % 4 ? "#effffc9c" : "#ffe7aa");
+        if (i % 23 === 0) {
+          halo(x, y, 16, "#d5faff6e"); oval(x, y, .8, 6.5, "#e4fbffdf"); oval(x, y, 4, .9, "#fffcde");
+        }
+      }
+      halo(mx, my, mr * 4.4, dawn ? "#fff2a399" : "#8ce7ff87");
+      for (const scale of [1.15, 1.32, 1.76, 3.84, 4]) {
+        c.beginPath(); c.arc(mx, my, mr * scale, 0, tau);
+        line(scale < 2 ? "#fff4c990" : "#ffe7a339", 1);
+      }
+      for (let i = 0; i < 36; i++) {
+        const a = i * tau / 36;
+        disc(mx + Math.sin(a) * mr * 1.76, my + Math.cos(a) * mr * 1.76, i % 3 ? .95 : 2.1, "#fff7d3");
+      }
+      disc(mx, my, mr, "#fff4d4");
+      c.save();
+      c.beginPath(); c.arc(mx, my, mr, 0, tau); c.clip();
+      for (let i = 0; i < 90; i++) disc(mx + (rand() - .5) * 2 * mr, my + (rand() - .5) * 2 * mr, rand() * 11, "#e4975620");
+      c.restore();
+      for (let i = 0; i < 48; i++) {
+        const x = rand() * W, y = horizon * (.42 + .56 * rand());
+        oval(x, y, rand() * 160 + 10, rand() * 2 + .5, "#ffd5b328");
+      }
+      const hills = dawn ? ["#aa6e7b", "#6a536d", "#394363", "#1b2d44"] :
+        ["#456185", "#293f67", "#1a344f", "#0b2339"];
+      hills.forEach((color, row) => {
+        c.beginPath(); c.moveTo(0, horizon);
+        for (let x = 0; x <= W; x += 4) {
+          const ridge = Math.sin(x / 113 + row * 2.3) * 25 + Math.cos(x / 43 + row) * 13 + rand() * 5;
+          const valley = Math.abs(x / W - .63);
+          c.lineTo(x, horizon - 6 - (4 - row) * (valley * 42 + 11) + ridge * (low ? .55 : .9));
+        }
+        c.lineTo(W, horizon); c.closePath();
+        c.fillStyle = fade(horizon - 125, horizon + 30, [color, color, dawn ? "#ffbb87" : "#579796"]); c.fill();
+      });
+      // 一両が谷を渡るあいだに三夜が過ぎる。
+      const deck = horizon - 65;
+      c.fillStyle = "#112034"; c.fillRect(0, deck, W, 6);
+      for (let x = 24; x < W; x += 88) {
+        c.beginPath(); c.moveTo(x, horizon); c.lineTo(x, deck + 32);
+        c.quadraticCurveTo(x, deck - 19, x + 80, deck + 6);
+        c.quadraticCurveTo(x + 7, deck + 5, x + 6, deck + 39);
+        c.lineTo(x + 6, horizon); c.fill();
+      }
+      const train = ({ seed: 46, plan: 284, night: 564, dawn: 867 })[phase];
+      for (let i = 0; i < 4; i++) {
+        const x = train + i * 49;
+        c.fillStyle = "#0d2032"; c.fillRect(x, deck - 17, 47, 17);
+        c.fillStyle = "#c79255"; c.fillRect(x, deck - 4, 47, 1);
+        for (let w = 0; w < 5; w++) {
+          c.fillStyle = (w + i) % 4 ? "#ffce7c" : "#7a8b96";
+          c.fillRect(x + 4 + w * 8, deck - 13, 5, 6);
+        }
+      }
+      halo(train + 195, deck - 6, 30, "#ffca69da");
+      const water = fade(horizon, H, dawn ? ["#fecc8e", "#844c66", "#293550", "#071526"] :
+        ["#79bcb4", "#156178", "#0a344c", "#041628"]);
+      c.fillStyle = water; c.fillRect(0, horizon, W, H - horizon);
+      for (let i = 0; i < 1000; i++) {
+        const f = rand(), x = rand() * W, y = horizon + f * (H - horizon);
+        c.fillStyle = Math.abs(x - mx) < 18 + f * 128 ? "#fff1b872" : "#9ce4f022";
+        c.fillRect(x, y, (3 + f * 43) * rand(), 1 + f * 2);
+      }
+      const roots = xs.map((x, i) => ({ x, y: horizon + (i === 1 ? 50 : 94) }));
+      const path = (p, q, bend, color, width) => {
+        c.beginPath(); c.moveTo(p.x, p.y);
+        c.quadraticCurveTo((p.x + q.x) / 2, (p.y + q.y) / 2 + bend, q.x, q.y);
+        line(color, width);
+      };
+      for (let i = 0; i < 2; i++) {
+        const a = roots[i], b = roots[i + 1];
+        path(a, b, -56, "#091a2b", 14);
+        path(a, b, -63, work === "canal" ? "#83faff" : "#ba9563", work === "canal" ? 5 : 2);
+        path(a, b, -106, "#152434", 3);
+        for (let k = 0; k < 21; k++) {
+          const f = k / 20, x = a.x + f * (b.x - a.x), y = a.y * (1 - f) + b.y * f - 112 * f * (1 - f);
+          c.fillStyle = "#142435"; c.fillRect(x, y - 100 * f * (1 - f), 3, 100 * f * (1 - f));
+          if (k % 3 === 1) {
+            disc(x, y - 100 * f * (1 - f), 2.7, "#ffeeaa");
+            halo(x, y - 100 * f * (1 - f), 14, "#ffb33296");
+          }
+        }
+      }
+      if (work === "canal") path(roots[0], roots[2], 106, "#68e9efad", 4);
+      const crowns = roots.map(({ x, y }, i) => {
+        const level = Math.min(3, levels[i]);
+        const rng = mulberry32(764 + 312 * i);
+        const size = (.47 + level * .177) * (low ? .77 : 1) * (i === 1 ? 1.08 : 1);
+        const tint = ["#7eeedc", "#d9eb86", "#ff9f93"][i];
+        const foliage = [
+          ["#104958", "#187276", "#359a8b", "#89d9af", "#e1edab"],
+          ["#1a443b", "#42724c", "#82a04f", "#b8cd66", "#ffe49b"],
+          ["#4b2745", "#813d54", "#bf5a67", "#f69878", "#ffd5a0"]
+        ][i];
+        oval(x, y + 12, 145, 21, "#071927aa");
+        for (let j = 0; j < 25; j++) {
+          const dx = (rng() - .5) * 232;
+          oval(x + dx, y + Math.abs(dx) * .04, 9 + rng() * 30, rng() * 27 + 8, j % 2 ? "#142834" : "#0a1e29");
+          oval(x + dx, y - 13 + rng() * 7, 12 + rng() * 24, 6 + rng() * 10, j % 2 ? "#21524a" : "#173e3d");
+        }
+        for (let j = 0; j < 210; j++) {
+          const dx = (rng() - .5) * 257;
+          oval(x + dx, y - 20 + Math.abs(dx) * .11 + rng() * 13, 1 + rng() * 4, rng() * 2, j % 6 ? "#59ac8069" : tint);
+        }
+        c.save(); c.translate(x, y - 9); c.scale(size, size);
+        const tips = [];
+        function grow(px, py, angle, length, width, depth) {
+          const stretch = i === 1 ? 1.14 : 1.06;
+          const dx = Math.sin(angle) * length * stretch, dy = -Math.cos(angle) * length;
+          const x1 = px + dx, y1 = py + dy, bow = (rng() - .5) * .5;
+          const cx = px + dx * .5 - dy * bow, cy = py + dy * .5 + dx * bow;
+          c.beginPath(); c.moveTo(px, py); c.quadraticCurveTo(cx, cy, x1, y1); line("#091925", width);
+          c.beginPath(); c.moveTo(px + width * .32, py); c.quadraticCurveTo(cx + width * .3, cy, x1, y1);
+          line(dawn ? "#b46e49" : "#447575", width * .17);
+          if (depth === 0) { tips.push({ x: x1, y: y1, angle }); return; }
+          const lean = i === 1 ? .14 : i === 0 ? -.04 : 0;
+          for (const fork of [-1, 1]) {
+            grow(x1, y1, angle * .76 + lean + fork * (.36 + rng() * .5),
+              length * (.64 + rng() * .19), width * .66, depth - 1);
+          }
+        }
+        grow(0, 0, [ .09, -.19, .08 ][i], 83, 19, 5);
+        for (let j = 0; j < 9; j++) {
+          const dx = (rng() - .5) * 130;
+          c.beginPath(); c.moveTo(0, -47); c.quadraticCurveTo(dx * .21, -3, dx, 5);
+          line("#0e212b", 4 + rng() * 4);
+        }
+        const leaves = mulberry32(86 + i);
+        for (const p of tips) {
+          const radius = 15 + level * 4;
+          if (level > 1 && i === 0 && leaves() < .42) {
+            c.beginPath(); c.moveTo(p.x, p.y); c.quadraticCurveTo(p.x - 13, p.y + 38, p.x - 6, p.y + 84);
+            line("#75bd9c88", 1.3);
+          }
+          for (let k = 0; k < 22; k++) {
+            const a = leaves() * tau, r = Math.sqrt(leaves()) * radius;
+            const lx = p.x + Math.cos(a) * r * (i === 1 ? 1.6 : 1);
+            const ly = p.y + Math.sin(a) * r * (i === 1 ? .68 : 1);
+            c.beginPath(); c.ellipse(lx, ly, 3 + leaves() * 7, 1.5 + leaves() * 3.8, p.angle + a * .42, 0, tau);
+            c.fillStyle = foliage[Math.floor((1 - Math.sin(a)) * 1.45 + leaves() * 2)]; c.fill();
+          }
+          if (level === 3) {
+            halo(p.x, p.y, 19, "#fff09873");
+            for (let k = 0; k < 5; k++) disc(p.x + Math.cos(k * tau / 5) * 4, p.y + Math.sin(k * tau / 5) * 4, 2.5, "#fff4cf");
+            disc(p.x, p.y, 2.8, "#ffbc44");
+          }
+        }
+        c.restore();
+        const crown = { x: x + (i === 1 ? 10 : 0), y: y - size * 196 };
+        if (level === 3) halo(crown.x, crown.y, 142, tint + "3b");
+        return crown;
+      });
+      // 島の真下にだけ、その木と灯の像を映す。水際では水平線と画角も変える。
+      screen.drawImage(c.canvas, 0, 0);
+      for (const { x, y } of roots) {
+        c.save(); c.globalAlpha = low ? .53 : .36;
+        for (let off = 0; off < Math.min(H - y - 16, low ? 219 : 155); off += 3) {
+          const drift = Math.sin(off * 1.9) * (2 + off / 12);
+          c.drawImage(screen.canvas, x - 163, y - off * 1.36, 326, 3, x - 163 + drift, y + 15 + off, 326, 2);
+        }
+        c.restore();
+      }
+      function keeper(x, y, robe, glow) {
+        oval(x, y + 2, 20, 4, "#03102091");
+        c.fillStyle = robe; c.beginPath(); c.moveTo(x - 13, y);
+        c.quadraticCurveTo(x, y - 66, x + 13, y); c.fill();
+        disc(x, y - 31, 12, robe); disc(x + 2, y - 30, 8, "#172236");
+        disc(x + 6, y - 31, 1.7, "#ffffc7");
+        if (glow) {
+          path({ x, y: y - 16 }, { x: x + 17, y: y - 22 }, 1, robe, 6);
+          halo(x + 18, y - 24, 42, "#fdab29d9"); disc(x + 18, y - 24, 5.4, "#fff4b6");
+        }
+      }
+      const stageY = roots[1].y - 16;
+      if (phase === "seed" || phase === "plan") keeper(494, stageY, "#d46a38", true);
+      else {
+        oval(494, stageY - 2, 17, 9, "#9f4b34"); disc(508, stageY - 7, 7, "#d26e42");
+      }
+      keeper(621, stageY, "#397988", work === "teach");
+      if (dawn && work === "teach") keeper(668, stageY + 6, "#8f657a", true);
+      for (let i = 0; i < 125; i++) {
+        const x = rand() * W, y = horizon - 126 + rand() * 269;
+        if (i % 4 === 1) halo(x, y, 10, "#ffc648cc");
+        disc(x, y, rand() * 2.4 + .6, "#ffe68fbd");
+      }
+      c.fillStyle = fade(0, H, ["#06122a10", "#06122a00", "#06122a00", "#030f20cd"]);
+      c.fillRect(0, 0, W, H);
+      return crowns;
+    }
+    // 背景は一手ごとに一度だけ描く。光と雨の短いカットは音と同じ譜面を使う。
+    function film(canvas, forest, notes, overlap) {
+      const c = canvas.getContext?.("2d");
+      if (!c) return;
+      if (frameId) cancelAnimationFrame(frameId);
+      frameId = 0;
+      const { levels, work, phase, low, hz } = forest;
+      const key = [phase, work, low, hz, ...levels].join("/");
+      if (!picture) {
+        const still = document.createElement("canvas");
+        still.width = canvas.width; still.height = canvas.height;
+        picture = { still, screen: c };
+      }
+      const { still } = picture;
+      if (picture.key !== key) {
+        const ink = still.getContext("2d");
+        if (!ink) return;
+        picture.crowns = paint(ink, c, levels, work, phase, low, hz);
+        picture.key = key;
+      }
+      const { crowns } = picture;
+      c.drawImage(still, 0, 0);
+      if (REDUCED || Preferences.readingComfort || document.hidden || !notes.length) return;
+      const start = performance.now();
+      if (overlap && picture.events) {
+        const elapsed = (start - picture.start) / 1000;
+        const prior = picture.events.filter(n => n.at + 1.55 > elapsed).map(n => ({ ...n, at: n.at - elapsed }));
+        notes = prior.concat(notes);
+      }
+      picture.events = notes;
+      picture.start = start;
+      const duration = Math.max(...notes.map(n => n.at)) + 1.55;
+      let last = -100;
+      function expose(now) {
+        frameId = 0;
+        if (document.hidden) return;
+        const t = (now - start) / 1000;
+        if (t >= duration) { c.drawImage(still, 0, 0); return; }
+        frameId = requestAnimationFrame(expose);
+        if (now - last < 40) return;
+        last = now;
+        c.drawImage(still, 0, 0);
+        for (const note of notes) {
+          const u = t - note.at;
+          if (u < 0 || u > 1.54) continue;
+          const { x, y } = crowns[note.tree];
+          const descent = Math.max(0, 1 - u / .24);
+          const fx = x + descent * 62, fy = y - descent * descent * y;
+          c.save();
+          c.globalAlpha = Math.pow(1 - u / 1.55, 1.8);
+          c.globalCompositeOperation = "lighter";
+          const gold = note.voice !== "water";
+          const light = c.createRadialGradient(fx, fy, 2, fx, fy, 95);
+          light.addColorStop(0, gold ? "#ffda80" : "#77eeff");
+          light.addColorStop(1, "transparent");
+          c.fillStyle = light; c.fillRect(fx - 95, fy - 95, 190, 190);
+          c.beginPath(); c.arc(fx, fy, 7, 0, tau); c.fillStyle = "#fff9c7"; c.fill();
+          if (!descent) {
+            c.strokeStyle = gold ? "#ffefb5" : "#99fffa"; c.lineWidth = 2.2;
+            c.beginPath(); c.arc(x, y, 125 * (u - .24), 0, tau); c.stroke();
+            for (let j = 0; j < 14; j++) {
+              const r = (u - .24) * (97 + j * 6), a = j * 2.39;
+              c.beginPath(); c.arc(x + Math.sin(a) * r, y + Math.cos(a) * r + 58 * u * u, 3, 0, tau); c.fill();
+            }
+          }
+          c.restore();
+        }
+      }
+      frameId = requestAnimationFrame(expose);
+    }
+    return { arrange, film, stop };
+  })();
+
   // 地上は深度グラフの外。庭を見たり表紙・縁へ引き返すだけでは一歩も進めない。
   const Passage = (() => {
     const gardens = [
@@ -3357,11 +3718,158 @@
       for (const b of viewpoints.children) b.setAttribute("aria-current", String(b === button));
       showPicture(id, tr(inspecting.name) + "　" + button.textContent);
       $("path-verse").textContent = tr(shores[id] || inspecting.verse);
+      keepsake.hidden = !gift || !shores[id] || station.hidden;
+      keepsake.textContent = keepsake.hidden ? "" : tr(gift.line);
     }
     for (const button of viewpoints.children) button.onclick = () => lookFrom(button);
     const fork = gardens.find(g => g.hz === 396);
     let edge, step, mode, selected, inspecting, currentHz, walkHz, guardUntil;
     let stationOrigin;
+    const ride = $("path-ride"), grove = $("forest"), score = $("forest-score"), reflection = $("path-reflection");
+    const keys = [$("tree-0"), $("tree-1"), $("tree-2")];
+    const canBoard = [ride, grove, score, reflection, $("forest-sky"), $("forest-keys"), $("forest-notes"), $("forest-hint"), ...keys].every(Boolean);
+    const names = ["雫", "風", "星"];
+    let forest, gift;
+    function closeForest() {
+      if (!canBoard) return;
+      Forest.stop();
+      if (forest) Audio.stopForest();
+      forest = null;
+      score.hidden = grove.hidden = ride.hidden = reflection.hidden = true;
+      art.hidden = false;
+      go.disabled = back.disabled = false;
+    }
+    function startForest() {
+      forest = { phase: "seed", first: [], work: "", rain: [], hz: stationOrigin.hz, low: false };
+      mode = "forest";
+      dialog.dataset.mode = mode;
+      art.hidden = true;
+      map.hidden = grove.hidden = score.hidden = false;
+      map.textContent = tr("駅に戻る");
+      currentHz = forest.hz;
+      forestScene();
+    }
+    const treeName = i => tr(names[i]);
+    function lineOfRain(trees) {
+      return [0, 1, 2].map(i => trees[i] == null ? "◌" : treeName(trees[i])).join("  ·  ");
+    }
+    function forestScene(tap = false) {
+      const { phase, work, first, rain, low } = forest;
+      const seed = phase === "seed", plan = phase === "plan", night = phase === "night";
+      const learned = work === "teach";
+      const playing = seed || night, drops = seed ? first : rain;
+      const full = drops.length === 3;
+      const { levels, theme, duet, blooms, ending } = Forest.arrange(first, work, rain);
+      const all = blooms === 3;
+      const notes = phase === "dawn" ? ending : duet.length ? duet : theme;
+      Object.assign(forest, { levels, blooms, notes });
+      dialog.dataset.step = phase;
+      $("forest-keys").setAttribute("aria-label", tr("三本の木に雨を落とす"));
+      keys.forEach((key, i) => {
+        key.disabled = !playing || full;
+        const level = levels[i];
+        key.dataset.level = String(Math.min(3, level));
+        key.textContent = treeName(i) + "  " + (level >= 3 ? "✿" : level + "/3");
+        key.setAttribute("aria-label", treeName(i) + " " + (level >= 3 ? tr("開花") : level + " / 3"));
+      });
+      const nightName = { seed: "最初の夜", plan: "二夜目", night: "三夜目", dawn: "夜明け" }[phase];
+      $("path-place").textContent = tr("ひと駅ぶんの森") + "　·　" + tr(nightName);
+      let heading, lines, hint, next, alt, third;
+      if (seed) {
+        heading = "三滴の雨";
+        lines = ["汽笛が鳴りやむまで、この星では三晩だ。", "ミオが私の掌に、雨を三滴だけくれた。"];
+        hint = tr(full ? "その順で、ミオが桶の縁をたたいた。" : "木に触れて雨を落とす。同じ木にも、何度でも。");
+        next = "ミオに聴かせる"; alt = "一滴戻す";
+      } else if (plan) {
+        heading = "明日の仕事";
+        lines = ["「私が毎晩、ここに来られたらね」", "ミオは土に水路を描いた。ナギは、私の指を見ている。"];
+        hint = tr("水路なら隣の木にも届く。ナギなら、今の三拍を覚えられる。");
+        next = "水路を掘る"; alt = "ナギに拍を教える"; third = "三滴を選び直す";
+      } else if (night) {
+        heading = "ミオが休んだ夜";
+        lines = ["桶を枕に、ミオが眠っている。", learned ?
+          "ナギが私の三拍を覚えていた。ひとつ打つたび、返事がくる。" : "一滴落とすと、水路がもう一滴を右隣へ運ぶ。"];
+        hint = full ? tr("耳を澄ます。もう、私ひとりの音じゃない。") :
+          learned ? tr("三滴で花が咲く。次にナギが運ぶのは") + " " + treeName(first[rain.length]) :
+          tr("三滴で花が咲く。星の右隣は雫。");
+        next = "手を離す"; alt = "一滴戻す"; third = "二夜目に戻る";
+      } else {
+        heading = learned ? (all ? "森の合唱" : "次の手のひら") : (all ? "光の水路" : "根の下の川");
+        lines = learned ? [all ? "三つの花が、少しずつ違う拍でひらいた。" : "花の少ない枝の下で、小さな手が上がった。",
+          "私のいない四拍目。ナギが、次の子に桶を渡した。"] :
+          [all ? "三つの花の下で、川が輪になった。" : "咲かなかった木の根を、細い川がくぐっていく。",
+          "ミオが寝返りを打った。水は、私の手を離れても流れていた。"];
+        hint = tr("花") + "　" + blooms + " / 3";
+        if (learned) hint += "　·　" + tr("子どもの拍") + "　" + treeName(ending[6].tree);
+        next = "帰りの列車に乗る"; alt = "もうひとつの夜"; third = low ? "丘から見る" : "水ぎわから見る";
+      }
+      title.textContent = tr(heading);
+      $("path-verse").textContent = lines.map(s => tr(s)).join("\n");
+      const staff = tr("私の拍") + "　" + lineOfRain(seed || plan ? first : rain);
+      const replies = learned ? first : duet.filter(n => n.voice === "water").map(n => n.tree);
+      $("forest-notes").textContent = seed || plan ? staff : staff + "\n" + tr(learned ? "ナギ" : "水路") + "　" + lineOfRain(replies);
+      $("forest-hint").textContent = hint;
+      go.disabled = playing && !full;
+      back.hidden = false;
+      back.disabled = playing && !drops.length;
+      ride.hidden = !third;
+      go.textContent = tr(next); back.textContent = tr(alt);
+      if (third) ride.textContent = tr(third);
+      $("path-progress").textContent = tr(nightName) + "　·　" + currentHz + " Hz";
+      if (tap) {
+        if (full) {
+          go.focus({ preventScroll: true });
+          go.scrollIntoView?.({ block: "nearest" });
+        }
+        soundLabel();
+      } else present(false);
+      // 鍵を押したときは今回の一拍だけ。聴き直すと、今までの全拍が返る。
+      const recent = notes.slice(seed ? -1 : -2);
+      play(tap ? recent.map(n => ({ ...n, at: n.at - recent[0].at })) : notes, tap === "drop");
+    }
+    function conduct(button) {
+      const { phase, first, rain, work, blooms } = forest;
+      if (phase === "dawn" && button === go) {
+        const line = work === "teach" ?
+          (blooms === 3 ? "ナギのあとから、もう一人、拍を返した。" : "小さな手が覚えた拍が、水面をひとつ鳴らした。") :
+          (blooms === 3 ? "窓をすべる一滴の中に、三つの花が映っていた。" : "靴の底に、まだ川が流れている。");
+        gift = { line, blooms, work, hz: forest.hz, notes: forest.notes };
+        return show(stationOrigin.mode, false, stationOrigin.view);
+      }
+      if (phase === "dawn" && button === ride) {
+        forest.low = !forest.low;
+      } else if (phase === "dawn" || (phase === "night" && button === ride)) {
+        Object.assign(forest, { phase: "plan", work: "", rain: [], low: false });
+      } else if (phase === "plan") {
+        if (button === ride) { forest.phase = "seed"; first.length = 0; }
+        else { forest.phase = "night"; forest.work = button === go ? "canal" : "teach"; }
+      } else {
+        const drops = phase === "seed" ? first : rain;
+        if (button === back) {
+          drops.pop();
+          return forestScene("undo");
+        }
+        if (drops.length < 3) return;
+        forest.phase = phase === "seed" ? "plan" : "dawn";
+      }
+      forestScene();
+    }
+    if (canBoard) {
+      keys.forEach((key, i) => {
+        key.onclick = () => {
+          if (!forest || key.disabled || !dialog.open) return;
+          const drops = forest.phase === "seed" ? forest.first : forest.rain;
+          if (drops.length === 3) return;
+          drops.push(i);
+          forestScene("drop");
+        };
+      });
+      ride.onclick = () => {
+        if (!active()) return;
+        if (mode === "station") startForest();
+        else if (forest) conduct(ride);
+      };
+    }
     const visible = () => mode === "visit" ? inspecting : scenes[step];
     const active = () => dialog.open && performance.now() >= guardUntil;
 
@@ -3373,13 +3881,29 @@
       const audible = supported && Preferences.sound && Audio.volume > 0 && !Music.needsResume();
       sound.dataset.on = String(audible);
       hear.disabled = !audible;
+      if (forest || atWater()) {
+        hear.disabled = !audible && (!forest?.notes.length || REDUCED || Preferences.readingComfort);
+        hear.textContent = tr(audible ? "森を聴く" : hear.disabled ? "音なし" : "光をたどる");
+        return;
+      }
       hear.textContent = (audible ? "♪  " + tr("聴き直す") + "　" : "") + currentHz + " Hz";
     }
-    function play() {
-      if (hear.disabled || document.hidden || !dialog.open) return;
+    function atWater() { return gift && mode === "walk" && step === 5; }
+    function play(sequence, strike = false) {
+      if (document.hidden || !dialog.open) return;
+      const notes = forest && (Array.isArray(sequence) ? sequence : forest.notes);
+      const overlap = strike && forest?.lastStrike;
+      if (forest) {
+        forest.lastStrike = strike;
+        try { Forest.film($("forest-sky"), forest, notes, overlap); }
+        catch (_) { Forest.stop(); } // 描画できない端末でも木の名前と雨の数で最後まで進める。
+      }
+      if (sound.dataset.on !== "true") return;
       try {
         if (!Audio.on) Audio.start();
-        Audio.chime(currentHz);
+        if (notes?.length) Audio.forestSong(currentHz, notes, overlap);
+        else if (atWater()) Audio.forestSong(gift.hz, gift.notes);
+        else Audio.chime(currentHz);
       } catch (_) {
         // AudioContext が利用できないときも、絵と文字だけで最後まで進める。
         Audio.dispose();
@@ -3413,29 +3937,37 @@
     }
     // 駅は庭と「並行」のどちらからも訪ねられる。出発点の景色と音はそのまま残す。
     function visitStation(answer = "") {
-      if (!answer) stationOrigin = { mode, hz: currentHz, view: viewpoints.querySelector('[aria-current="true"]') };
+      if (!answer && !forest) stationOrigin = { mode, hz: currentHz, view: viewpoints.querySelector('[aria-current="true"]') };
+      closeForest();
       stationOrigin.answer = answer;
-      const parallel = stationOrigin.mode === "walk";
+      const bamboo = stationOrigin.mode === "walk" && step === 0;
+      const parallel = stationOrigin.mode === "walk" && !bamboo;
       const tap = answer === "tap";
       mode = "station";
       dialog.dataset.mode = mode;
       dialog.dataset.step = answer;
       viewpoints.hidden = touch.hidden = map.hidden = station.hidden = keepsake.hidden = true;
+      if (canBoard) {
+        ride.hidden = false;
+        ride.textContent = tr(answer === "pass" ? "次の列車に乗る" : "夜汽車に乗る");
+      }
       showPicture(963, tr("月の前を横切る、窓の灯った夜汽車。"));
       $("path-place").textContent = tr("星の停まる駅");
+      $("path-progress").textContent = "◇ " + tr(selected.name);
       title.textContent = tr(!answer ? "向かいの窓へ" : tap ? "ふたつの窓" : "発車のあと");
       const lines = tap ? ["向こうからも、こつん。", "ふたつの窓に、同じ音の輪がひろがった。"] :
         answer ? ["列車は、星を一両ずつ連れていった。", "最後の窓で、私が小さく手を振った。"] :
         parallel ? ["地下で別れた私が、向かいの窓を開けた。", "線路を挟んで、星がひとつずつ灯る。"] :
-        ["列車の窓が、池の向こうで一枚だけ光る。", "そこにも私がいて、指先を窓にあてている。"];
+        [bamboo ? "笹の葉の向こうで、列車の窓がひとつ灯る。" : "列車の窓が、池の向こうで一枚だけ光る。", "そこにも私がいて、指先を窓にあてている。"];
       $("path-verse").textContent = lines.map(line => tr(line)).join("\n");
-      go.textContent = tr(!answer ? "窓をたたく" : parallel ? "帰り道に戻る" : "奥岸に戻る");
+      go.textContent = tr(!answer ? "窓をたたく" : parallel ? "帰り道に戻る" : bamboo ? "笹の葉の下へ" : "奥岸に戻る");
       back.hidden = !!answer;
       back.textContent = tr("見送る");
       currentHz = tap ? stationOrigin.hz : answer ? 852 : 963;
       present(true);
     }
     function show(next, ring = true, view = viewpoints.firstElementChild) {
+      closeForest();
       mode = next;
       const scene = visible(), atlas = mode === "map", visiting = mode === "visit";
       const crossing = !atlas && !visiting && step === 6;
@@ -3447,8 +3979,9 @@
       dialog.dataset.mode = mode;
       dialog.dataset.step = mode === "walk" ? String(step) : "";
       map.hidden = false;
-      station.hidden = !home || state.activeTrunk !== "other";
-      station.textContent = tr("向かいの窓へ");
+      const departure = canBoard && mode === "walk" && step === 0;
+      station.hidden = !departure && (!home || state.activeTrunk !== "other");
+      station.textContent = tr(departure ? "星の停まる駅へ" : "向かいの窓へ");
       frame.hidden = atlas;
       grid.hidden = !atlas;
       viewpoints.hidden = !visiting || scene.hz !== 528;
@@ -3469,8 +4002,16 @@
       if (home && edge.attuned) verse = tr(state.waiting?.covered ?
         "灯を隠した手をひらく。" : "声を返した唇に、夜露がつく。") + "\n" + verse;
       $("path-verse").textContent = verse;
-      keepsake.hidden = !home || !state.garden;
-      keepsake.textContent = keepsake.hidden ? "" : tr(state.garden.homecoming);
+      const reminders = [];
+      if (home && state.garden) reminders.push(tr(state.garden.homecoming));
+      if (gift && (departure || home || atWater())) reminders.push(tr(gift.line));
+      keepsake.hidden = !reminders.length;
+      keepsake.textContent = reminders.join("\n");
+      if (atWater() && reflection) {
+        reflection.hidden = false;
+        reflection.dataset.work = gift.work;
+        reflection.textContent = "✧　".repeat(gift.blooms).trim();
+      }
       if (!viewpoints.hidden) lookFrom(view);
       go.textContent = tr(atlas ? "旅に戻る" : visiting ? "この音を連れていく" : scene.action);
       back.hidden = atlas || (!visiting && !home && step === 0);
@@ -3484,17 +4025,20 @@
     function leave(dive = false) {
       if (!dialog.open) return;
       const destination = edge;
+      closeForest();
       dialog.close();
       if (!destination && !dive) Audio.dispose();
       Audio.setGarden(false);
       Music.label();
       if (!dive) return;
       state.fromGarden = selected;
+      state.fromForest = gift;
       if (destination) confirmThen(destination.dive, descendAgain);
       else enter();
     }
     function forward() {
       if (!active()) return;
+      if (forest) return conduct(go);
       if (mode === "station") {
         if (!stationOrigin.answer) return visitStation("tap");
         return show(stationOrigin.mode, false, stationOrigin.view);
@@ -3514,6 +4058,7 @@
     function open(destination = null) {
       if (dialog.open) return;
       edge = destination;
+      gift = edge ? state.forest : null;
       selected = state.garden || fork;
       step = !edge ? 0 : edge.attuned ? 9 : state.waiting?.covered ? 7 : 8;
       Audio.setGarden(true);
@@ -3523,10 +4068,11 @@
     close.onclick = () => leave();
     dialog.addEventListener("cancel", e => { e.preventDefault(); leave(); });
     station.onclick = () => { if (active()) visitStation(); };
-    map.onclick = () => show(mode === "map" ? "walk" : "map", false);
+    map.onclick = () => forest ? visitStation(stationOrigin.answer) : show(mode === "map" ? "walk" : "map", false);
     go.onclick = touch.onclick = forward;
     back.onclick = () => {
       if (!active()) return;
+      if (forest) return conduct(back);
       if (mode === "station") return visitStation("pass");
       if (mode === "visit") return show("map", false);
       if (step > 6) return leave(true);
@@ -3720,7 +4266,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e72.1", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e73", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3739,7 +4285,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e72.1", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e73", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3765,6 +4311,7 @@
     Garden.update(0.5, 0.18, titleSeed);
     if (REDUCED) return;
     titleTimer = window.setInterval(() => {
+      if ($("passage")?.open) return;
       if (document.hidden) return;     // E6(監査): タブ非表示中は再描画しない（Mandala/Glitch と同じ規律）
       titleSeed = (Math.imul(titleSeed, 1664525) + 1013904223) >>> 0;  // ゆっくり別構図へ＝庭が掻き直される
       Garden.update(0.5, 0.18, titleSeed);
@@ -3801,6 +4348,7 @@
   // E57: 実行状態の初期化を restart から分離＝forgetAll が wipe と同期で呼ぶ（遅延 restart が世代で飛んでも消した記憶を書き戻さない）。
   function clearRun() {
     state.garden = null; state.fromGarden = null;
+    state.forest = null; state.fromForest = null;
     state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.waiting = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
     Audio.setAxis(null);     // E21: 全消去/再起動で音の軸色も従来の地へ戻す
     lastPhase = "surface";   // A4: restart/forget でも跨ぎ検知を初期化（再降下で最初の跨ぎが効く）
@@ -3847,7 +4395,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e72.1", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e73", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

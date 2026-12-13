@@ -28,19 +28,20 @@ function harness(old = false) {
     $("path-views").appendChild({ ...element(), dataset: { view }, textContent: view });
   }
   if (old) dom.delete("path-views");
-  const notes = [], state = {}, Audio = {
+  const notes = [], songs = [], state = {}, Audio = {
+    forestSong(hz, song) { assert.ok(pitches.includes(hz)); songs.push(song); }, stopForest() {},
     on: false, playing: false, volume: 1, setGarden() {},
     start() { this.on = this.playing = true; }, toggle() { this.playing = !this.playing; },
     dispose() { this.on = this.playing = false; }, chime(hz) { notes.push(hz); }
   };
   let time = 0, dives = 0;
   const context = {
-    $, state, Audio, Preferences: { sound: true }, REDUCED_UNLOCK_MS: 300, entered: false,
+    $, state, Audio, Preferences: { sound: true }, REDUCED: true, REDUCED_UNLOCK_MS: 300, entered: false,
     window: { ...element(), AudioContext: true }, document: { ...element(), createElement: element },
     performance: { now: () => time }, tr(s) { assert.ok(en[s], "missing translation: " + s); return s; },
     enter() { dives++; }, confirmThen() { dives++; }, descendAgain() {}
   };
-  const walk = vm.runInNewContext(passage + "\nPassage", context);
+  const { walk, Forest } = vm.runInNewContext(passage + "\n({ walk: Passage, Forest })", context);
   const click = control => {
     const button = typeof control === "string" ? $("path-" + control) : control;
     assert.ok(!button.hidden && !button.disabled);
@@ -48,7 +49,7 @@ function harness(old = false) {
     button.onclick();
     assets.add($("path-art").src);
   };
-  return { $, click, walk, Audio, state, notes, get dives() { return dives; } };
+  return { $, click, walk, Forest, Audio, state, notes, songs, get dives() { return dives; } };
 }
 
 assert.equal(harness(true).walk, null, "a legacy title must still load");
@@ -117,3 +118,63 @@ assert.equal(assets.size, 18);
 assert.deepEqual(new Set(optional.filter(url => url.startsWith("assets/gardens/"))), assets);
 for (const file of assets) assert.equal(readFileSync(file).toString("ascii", 8, 12), "WEBP", file);
 console.log("garden passage smoke PASS (9 notes and returns, station, retry, legacy shell, 18 offline pictures)");
+
+// Every three-note phrase is playable. All water has a destination, including wraparound.
+// The child's fourth beat is a reply, not a free drop.
+const phrases = Array.from({ length: 27 }, (_, n) => [Math.floor(n / 9), Math.floor(n / 3) % 3, n % 3]);
+const { arrange } = harness().Forest;
+const outcomes = new Set();
+for (const first of phrases) for (const rain of phrases) for (const work of ["canal", "teach"]) {
+  const { levels, blooms, duet, ending } = arrange(first, work, rain);
+  const other = work === "teach" ? first : rain.map(i => (i + 1) % 3);
+  const drops = first.concat(rain, other);
+  assert.deepEqual(Array.from(levels), [0, 1, 2].map(i => drops.filter(n => n === i).length));
+  assert.equal(blooms, levels.filter(n => n >= 3).length);
+  outcomes.add(work + "/" + blooms);
+  assert.deepEqual(Array.from(duet, n => n.tree), rain.flatMap((n, i) => [n, other[i]]));
+  assert.equal(ending.length, work === "teach" ? 7 : 6);
+  assert.ok(ending.every((n, i) => !i || n.at > ending[i - 1].at));
+  if (work === "teach") {
+    assert.equal(ending[6].voice, "child");
+    assert.equal(levels[ending[6].tree], Math.min(...levels));
+  }
+}
+assert.equal(outcomes.size, 6);
+for (const teach of [true, false]) {
+  const h = harness(), { walk, $, click, songs, state } = h;
+  walk.open(); click("station"); click("ride");
+  assert.ok($("path-go").disabled);
+  const water = i => click($("tree-" + i));
+  water(1); click("back"); assert.ok($("path-back").disabled);
+  [0, 1, 2].forEach(water); click("go");
+  assert.equal($("passage").dataset.step, "plan");
+  click(teach ? "back" : "go");
+  [2, 0, 1].forEach(water); click("go");
+  assert.equal($("passage").dataset.step, "dawn");
+  assert.match($("forest-hint").textContent, /3 \/ 3/);
+  const final = songs.at(-1);
+  assert.equal(final.length, teach ? 7 : 6);
+  click("ride"); assert.deepEqual(songs.at(-1), final, "changing the view preserves the score");
+  click("back"); click(teach ? "go" : "back");
+  [0, 0, 0].forEach(water); click("go");
+  assert.notDeepEqual(songs.at(-1), final);
+  click("go");
+  assert.equal($("passage").dataset.step, "0");
+  assert.ok($("forest").hidden);
+  assert.equal(h.dives, 0);
+  assert.deepEqual(state, {});
+  for (let i = 0; i < 5; i++) click("go");
+  assert.equal($("path-reflection").hidden, false);
+  click("go"); click("go");
+  assert.equal(state.fromForest.work, teach ? "canal" : "teach");
+  assert.equal(h.dives, 1);
+}
+{
+  const h = harness(), { walk, $, click, state } = h;
+  state.activeTrunk = "other";
+  walk.open({ attuned: true }); click("station"); click("back"); click("ride");
+  click($("tree-1")); click("map"); click("go"); click("close");
+  assert.deepEqual(state, { activeTrunk: "other" }, "cancel the train without starting a new cycle");
+  assert.equal(h.dives, 0);
+}
+console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rewind, reflection, cancel)");
