@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e76" />
+  <link rel="stylesheet" href="slice.css?v=e77" />
 </head>
 <body data-phase="surface" data-backdrop="entry">
   <div class="hz-bg" aria-hidden="true">
@@ -193,14 +193,31 @@
         <h2 id="stroll-place" tabindex="-1" aria-live="polite"></h2>
         <button type="button" id="stroll-sound"></button>
       </header>
+      <div id="pond-koi" hidden>
+        <button id="koi-0" type="button"></button>
+        <button id="koi-1" type="button"></button>
+        <button id="koi-2" type="button"></button>
+      </div>
+      <button type="button" id="stroll-inlet" hidden>
+        <svg viewBox="0 0 100 52" aria-hidden="true" focusable="false">
+          <ellipse cx="50" cy="43" rx="44" ry="5" fill="none" stroke="#c8e9dd" opacity=".48"/>
+          <path d="M10 41Q50 52 90 41M30 49H67" fill="none" stroke="#ffdb94" opacity=".9"/>
+          <path d="M16 32H83L95 25L77 42H25L5 25Z" fill="#b85c35"/>
+          <path d="M5 25Q51 41 95 25L90 31Q48 44 10 31Z" fill="#ffda89"/>
+          <path d="M36 15L72 46" stroke="#f6c779" stroke-width="2"/>
+          <path d="M66 41L78 49" stroke="#f6c779" stroke-width="4" stroke-linecap="round"/>
+          <path d="M65 32V4H56V9" fill="none" stroke="#e4c789" stroke-width="2"/>
+          <g class="boat-flame"><rect x="50" y="9" width="12" height="16" rx="5" fill="#ffad54"/><rect x="52" y="10" width="8" height="14" rx="4" fill="#fff8bc"/></g>
+        </svg>
+        <span id="stroll-board"></span>
+      </button>
       <div class="stroll-foot">
         <div id="stroll-pad" aria-hidden="true"><i></i></div>
         <div class="stroll-actions">
-          <button type="button" id="stroll-inlet" hidden></button>
           <button type="button" id="stroll-water" hidden></button>
           <button type="button" id="stroll-follow"></button>
         </div>
-        <p id="stroll-help"></p>
+        <p id="stroll-help" role="status"></p>
       </div>
     </section>
     <section id="inlet" aria-labelledby="inlet-name" hidden>
@@ -263,7 +280,7 @@
       </div>
       <p class="hz-settings-hint" data-i18n>庭でも地下でも音が鳴ります。0%で無音です。小さな音量から試してください。</p>
       <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E76</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E77</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
@@ -298,8 +315,8 @@
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
     //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e76";
-      const RUNTIME_URL = "slice.js?v=e76";
+      const SW_URL = "sw.js?v=e77";
+      const RUNTIME_URL = "slice.js?v=e77";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;

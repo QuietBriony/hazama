@@ -3680,12 +3680,86 @@
       }
       return false;
     }
+    const fish = [
+      { name:"金の鯉", hz:528, color:"#ffcf71", guide:"金の鯉は雫の島へ。好きな島に三粒植える。" },
+      { name:"朱の鯉", hz:417, color:"#ff8055", guide:"朱の鯉は風の島へ。好きな島に三粒植える。" },
+      { name:"白の鯉", hz:639, color:"#fff1dc", guide:"白の鯉は星の島へ。好きな島に三粒植える。" }
+    ];
     function koi(i, time) {
       const phase = time*.43+i*2.5;
-      return { x:.5+Math.sin(phase)*.21, y:.46+Math.cos(phase)*.18, phase, hz:[528,417,639][i] };
+      return { x:.5+Math.sin(phase)*.21, y:.46+Math.cos(phase)*.18, phase, hz:fish[i].hz };
     }
-    return { span, middle, end, place, height, clamp, move, target, guide, koi };
+    function dock(w,h) {
+      if (w>=h*1.5) return {x:.855,y:.49,layout:"side"};
+      // Beside the boat, the compact label and gap occupy 124 CSS pixels.
+      if (h<=580) return {x:.5-62/w,y:.79,layout:"compact"};
+      return {x:.5,y:.765,layout:"below"};
+    }
+    // The fish and the lights follow the same curved path, in either body of water.
+    function current(ax,ay,bx,by,bend) {
+      const dx=bx-ax, dy=by-ay, distance=Math.hypot(dx,dy) || 1;
+      const turn=clamp(bend/distance,-.26,.26);
+      return u => {
+        const bow=4*turn*u*(1-u), tangent=4*turn*(1-2*u);
+        return { x:ax+dx*u-dy*bow, y:ay+dy*u+dx*bow,
+          angle:Math.atan2(dy+dx*tangent,dx-dy*tangent) };
+      };
+    }
+    return { span, middle, end, place, height, clamp, move, target, guide, fish, koi, dock, current };
   })();
+
+  function lightCurrent(c, curve, size, time, color) {
+    c.save();
+    c.beginPath();
+    for (let j=0;j<=24;j++) {
+      const p=curve(j/24);
+      c.lineTo(p.x,p.y);
+    }
+    c.lineWidth=size*.008; c.strokeStyle=color+"29"; c.stroke();
+    c.lineWidth=size*.002; c.strokeStyle=color+"ad"; c.stroke();
+    for (let i=0;i<12;i++) {
+      const u=(i/12+time*.32)%1, p=curve(u);
+      const r=size*(i%3 ? .0045 : .008)*Math.sin(Math.PI*u);
+      c.fillStyle=color+"47"; c.beginPath(); c.ellipse(p.x,p.y,3*r,2*r,p.angle,0,Math.PI*2); c.fill();
+      c.fillStyle="#fff9ce"; c.beginPath(); c.ellipse(p.x,p.y,r*1.4,r,p.angle,0,Math.PI*2); c.fill();
+    }
+    c.restore();
+  }
+
+  // A bent spine carries the paired fins and tail. Use the same markings at both scales.
+  function paintKoi(c,i,x,y,angle,size,t) {
+    const hue=GardenPath.fish[i].color, beat=Math.sin(t)*.22;
+    const spot=(u,v,a,b,ink,tilt=0)=>{
+      c.beginPath(); c.ellipse(u,v,a,b,tilt,0,Math.PI*2); c.fillStyle=ink; c.fill();
+    };
+    c.save(); c.translate(x,y); c.rotate(angle); c.scale(size,size);
+    spot(-.12,.14,1.25,.4,"#06152055");
+    c.translate(-.78,beat*.4); c.rotate(-beat*1.55);
+    c.beginPath(); c.moveTo(.16,0);
+    c.bezierCurveTo(-.24,-.06,-.37,-.42,-.93,-.49);
+    c.quadraticCurveTo(-.86,-.11,-.55,0);
+    c.quadraticCurveTo(-.88,.12,-.93,.49);
+    c.bezierCurveTo(-.37,.42,-.24,.06,.16,0);
+    c.fillStyle=hue+"dd"; c.fill();
+    c.rotate(beat*1.55); c.translate(.78,-beat*.4);
+    for (const sign of [-1,1]) {
+      spot(.06,sign*.38,.34,.13,hue+"c4",-sign*(.55+beat));
+      spot(-.58,sign*.23,.21,.085,hue+"99",-sign*.52);
+    }
+    c.beginPath(); c.moveTo(-1.03,beat*.7);
+    c.bezierCurveTo(-.42,-.26,.11,-.59,.74,-.3);
+    c.quadraticCurveTo(1.31,0,.74,.3);
+    c.bezierCurveTo(.11,.59,-.42,.26,-1.03,beat*.7);
+    const coat=c.createLinearGradient(0,-.4,0,.4);
+    coat.addColorStop(0,"#fff5cf"); coat.addColorStop(.44,hue); coat.addColorStop(1,["#b96b21","#bb361d","#a1abb9"][i]);
+    c.fillStyle=coat; c.fill();
+    spot(.57,0,.22,.215,i===1?"#fff2cb":"#cc472c");
+    spot(-.32,-.055,.22,.15,i===0?"#ffeabe":i===1?"#992e1f":"#ec7556",.34);
+    if(i===2) spot(.05,.14,.14,.1,"#505975");
+    spot(.02,-.08,.39,.042,"#fffce39e");
+    for(const sign of [-1,1]) spot(.77,sign*.18,.056,.046,"#251b28");
+    c.restore();
+  }
 
   // A perspective camera above a slightly arched deck. Paint the distant landscape
   // and the pond first. Plants are seeded ink cutouts, shared by land and reflection.
@@ -3891,7 +3965,7 @@
     const ripples = Array.from({length:560},()=>[rnd(),rnd(),rnd()]);
     const motes = Array.from({length:110},()=>[rnd()*16-8,rnd()*19-5,rnd()*2.8+.27]);
 
-    return function paint(p, time, wave) {
+    return function paint(p, time, wave, berth) {
       const W = canvas.width, H = canvas.height;
       const f = Math.min(H*1.13, Math.max(W*.63, Math.min(H*.93,W*1.04)));
       const horizon = H * (p.peek ? -.04 : .43 + p.tilt);
@@ -4031,18 +4105,25 @@
           ctx.fillStyle="#ffefc1c7";
           ctx.fillRect(mx-r+sin(j*.41+time*2)*3+wobble,ry+j,r*2,1.91);
         }
+        if (tide.koi>=0) {
+          const k=GardenPath.koi(tide.koi,time);
+          const stream=GardenPath.current(W*k.x,H*k.y,W*berth.x,H*berth.y,unit*(k.x>.5?-.085:.085));
+          lightCurrent(ctx,stream,unit,time, GardenPath.fish[tide.koi].color);
+        }
+        glow(ctx,berth.x*W,berth.y*H,unit*.15,tide.koi<0?"#ffd88238":"#ffe79794");
         for(let i=0;i<3;i++) {
           const {x,y,phase:t}=GardenPath.koi(i,time);
-          ctx.save(); ctx.translate(W*x,H*y);
-          if (tide.lights & (1<<i)) glow(ctx,0,0,unit*.15,Inlet.colors[i]+"bb");
-          if (wave?.fish===i) glow(ctx,0,0,unit*.16,"#fff6a9bc");
-          ctx.rotate(Math.atan2(-H*.18*sin(t),W*.21*cos(t)));
-          ctx.scale(unit*.066,unit*.066); ctx.globalAlpha=.78;
-          const color = ["#ffe196","#ef8152","#e8dbb9"][i];
-          fill(ctx,[[-.62,0],[-1.68,-.4+sin(t*12)*.24],[-1.43,0],[-1.68,.4+sin(t*12)*.24]],color);
-          for(const side of [-1,1]) oval(ctx,-.04,side*.34,.38,.14,color,-side*.45);
-          oval(ctx,0,0,1,.34,color); oval(ctx,.47,0,.3,.29,"#d45434");
-          oval(ctx,.76,-.17,.055,.05,"#272131"); ctx.restore();
+          const selected=tide.koi===i, color=GardenPath.fish[i].color;
+          if (tide.lights & (1<<i)) glow(ctx,x*W,y*H,unit*.15,Inlet.colors[i]+"bb");
+          if (selected) glow(ctx,x*W,y*H,unit*.17,color+"a6");
+          const a=Math.atan2(-H*.18*sin(t),W*.21*cos(t));
+          for(let j=0;j<2;j++) {
+            const r=unit*(.085+j*.025+.007*sin(time*2+i));
+            ctx.beginPath(); ctx.ellipse(x*W,y*H,r*1.17,r*.8,a,0,tau);
+            ctx.lineWidth=unit*.0025;
+            ctx.strokeStyle=selected ? (j ? color+"8f":"#fff5caef") : color+"38";ctx.stroke();
+          }
+          paintKoi(ctx,i,W*x,H*y,a,unit*.067,t*12);
         }
       }
       if (wave) {
@@ -4073,7 +4154,9 @@
     if (origin === "528-island_bridge") Object.assign(p, { x:-.2, z:-2.75, yaw:-.1 });
     if (origin === "528-far_shore") Object.assign(p, { z:end, yaw:Math.PI });
     if (resume) Object.assign(p,resume);
-    const inletButton = $("stroll-inlet");
+    const inletButton = $("stroll-inlet"), school = $("pond-koi");
+    const pool = $("stroll"), fishButtons = school ? Array.from(school.children) : [];
+    let width=0, height=0, lastSelection, berth;
     let frame=0, last=0, time=0, until=0, wave, stop, drag, stick, dx=0, dz=0, active=true;
     const keys = new Set(), release = [];
     function listen(node, name, fn) {
@@ -4086,12 +4169,23 @@
     }
     function status() {
       const bank = p.z>=span;
+      const fish = GardenPath.fish[tide.koi];
       write(label, p.peek ? "水鏡" : place(p.z));
-      write(help, p.peek ? "鯉に触れると、一匹ずつ違う音" :
+      if (p.peek && fish) {
+        const caption = tr(fish.name) + "　·　" + fish.hz + " Hz";
+        if (help.textContent!==caption) help.textContent=caption;
+      } else write(help, p.peek ? "鯉に触れると、一匹ずつ違う音" :
         tide.lights && p.z<0 ? "入江の灯が、石橋にともった。" : hint);
+      const view = p.peek ? (fish ? "chosen" : "pond") : !stop && !bank && p.z>=0 ? "bridge" : "bank";
+      if (pool.dataset.view!==view) pool.dataset.view=view;
+      if (school && school.hidden!==!p.peek) school.hidden=!p.peek;
+      if (lastSelection!==tide.koi) {
+        lastSelection=tide.koi;
+        fishButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===tide.koi)));
+      }
       if (inletButton) {
         inletButton.hidden = !p.peek;
-        write(inletButton,tide.koi<0 ? "潮待ちの入江へ" : "鯉と入江へ");
+        write($("stroll-board") || inletButton,tide.koi<0 ? "潮待ちの入江へ" : "鯉と入江へ");
       }
       write(follow, p.peek ? "顔を上げる" : stop ? "立ち止まる" : bank ? "橋へ戻る" : "Aidaについていく");
       water.hidden = !!stop || p.z<0;
@@ -4122,13 +4216,24 @@
         time+=dt;
         if(wave && (wave.age+=dt)>1.6) wave=null;
       }
-      paint(p,time,wave);
+      paint(p,time,wave,berth);
+      if (p.peek) fishButtons.forEach((b,i)=>{
+        const k=GardenPath.koi(i,time);
+        b.style.transform="translate("+k.x*width+"px,"+k.y*height+"px) translate(-50%,-50%)";
+      });
       // Let the last ripple settle, then retire the frame loop completely.
       if (stop || keys.size || dx || dz || (!quiet && now<until)) frame=requestAnimationFrame(tick);
     }
     function resize() {
       const w=canvas.clientWidth, h=canvas.clientHeight;
       if (!w || !h) return;
+      width=w; height=h;
+      berth=GardenPath.dock(w,h);
+      if (inletButton) {
+        inletButton.dataset.layout=berth.layout;
+        inletButton.style.left=100*berth.x+"%";
+        inletButton.style.top=100*berth.y+"%";
+      }
       const ratio=Math.min(2, window.devicePixelRatio||1, 1520/Math.max(w,h));
       canvas.width=Math.round(w*ratio); canvas.height=Math.round(h*ratio);
       wake();
@@ -4139,14 +4244,23 @@
       cancelAnimationFrame(frame); frame=0;
       status();
     }
-    function touchWater(x,y) {
+    function touchWater(x,y,picked) {
       const w=canvas.clientWidth, h=canvas.clientHeight;
-      const school=[0,1,2].map(i=>GardenPath.koi(i,time));
-      const fish=school.findIndex(k=>Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,Math.min(w,h)*.093));
+      const positions=[0,1,2].map(i=>GardenPath.koi(i,time));
+      const fish=picked ?? positions.findIndex(k=>Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,Math.min(w,h)*.093));
       wave={ x, y, age:0, fish };
-      if(fish>=0) tide.koi=fish;
-      ring(school[fish]?.hz); wake();
+      if(fish>=0) { tide.koi=fish; status(); }
+      ring(positions[fish]?.hz); wake();
     }
+    fishButtons.forEach((button,i)=>{
+      const fish=GardenPath.fish[i];
+      button.setAttribute("aria-label",tr(fish.name)+"　"+fish.hz+" Hz");
+      listen(button,"click",()=>{
+        if (!p.peek) return;
+        const k=GardenPath.koi(i,time);
+        touchWater(k.x,k.y,i);
+      });
+    });
     listen(follow,"click",()=>{
       const walking=!!stop;
       rest();
@@ -4163,7 +4277,8 @@
     listen(water,"click",()=>{
       if (water.hidden) return;
       if (p.peek || p.z>=span) return finish(p.peek ? "dive" : "station");
-      rest(); p.peek=true; status(); touchWater(.5,.46);
+      rest(); p.peek=true; status(); touchWater(.5,.46,-1);
+      label.focus({preventScroll:true});
     });
     listen(window,"keydown",e=>{
       if (e.key==="Escape") {
@@ -4238,6 +4353,8 @@
   // forest can change the canopy. Lighting an island never rewrites its rainfall.
   const Inlet = (() => {
     function empty() { return { seeds: [], lights: 0, order: [], koi: -1 }; }
+    // The first seed is always the player's choice. Undo brings the guide back.
+    function leader(tide) { return tide.seeds.length ? -1 : tide.koi; }
     function grow(tide, gift) {
       const levels = [0, 0, 0];
       if (gift) return gift.levels;
@@ -4276,7 +4393,7 @@
     function lilies(cycle) {
       return [4,3,5,2,7,1,6,0,8].slice(0,Math.max(0,cycle|0));
     }
-    return { empty, grow, land, harvest, round, colors, lilies };
+    return { empty, leader, grow, land, harvest, round, colors, lilies };
   })();
 
   // The tide pool is drawn only while visiting. Cache the coast and each rooted
@@ -4486,15 +4603,20 @@
     }
     function ferry(x,y,t) {
       const r=unit*.14;
-      if (tide.koi>=0) {
+      const lead=Inlet.leader(tide);
+      if (lead>=0) {
+        const [u,v]=loc[lead], side=lead===2 ? -1 : 1;
+        const hue=GardenPath.fish[lead].color;
+        const stream=GardenPath.current(x+side*unit*.07,y,u+side*max(40,unit*.14),v,side*unit*.08);
+        lightCurrent(ctx,stream,unit,t,hue);
+        const p=stream(quiet ? .78 : .06+.72*clamp(t/2));
+        glow(ctx,p.x,p.y,unit*.073,hue+"a8");
+        paintKoi(ctx,lead,p.x,p.y,p.angle,unit*.041,t*5);
+      } else if (tide.koi>=0) {
         const a=t*.88+.6;
-        ctx.save(); ctx.translate(x+cos(a)*r*.79,y+r*(.17+.21*sin(a)));
-        ctx.rotate(Math.atan2(.22*cos(a),-.79*sin(a)));
-        const fish=["#ffd681","#fa8a6c","#fff4da"][tide.koi];
-        glow(ctx,0,0,r*.41,fish+"70");
-        dot(ctx,0,0,r*.20,r*.075,fish);
-        path(ctx,[[-r*.34,-r*.09],[-r*.15,0],[-r*.34,r*.09]],fish);
-        dot(ctx,.08*r,0,r*.052,r*.053,"#e7553a"); ctx.restore();
+        const u=x+cos(a)*r*.79, v=y+r*(.17+.21*sin(a));
+        glow(ctx,u,v,r*.41,GardenPath.fish[tide.koi].color+"70");
+        paintKoi(ctx,tide.koi,u,v,Math.atan2(.21*cos(a),-.79*sin(a)),r*.21,t*5);
       }
       ctx.save(); ctx.translate(x,y+r*.019*sin(t*3)); ctx.scale(r,r);
       dot(ctx,0,.09,.64,.079,"#06172786");
@@ -4872,6 +4994,7 @@
     }
     function inletStatus() {
       beatCursor = -1;
+      const lead = Inlet.leader(tide);
       const full = tide.seeds.length === 3;
       const joined = tide.lights === 7;
       const lit = i => !!(tide.lights & (1 << i));
@@ -4879,7 +5002,9 @@
       inlet.dataset.home = String(!!gift);
       inlet.dataset.round = String(joined);
       showBeats();
-      $("inlet-help").textContent = tr(!gift ? (full ? "植えた順に、森で雨が降る。" : "島に触れて、好きな順に三粒植える。") :
+      $("inlet-help").dataset.guided = String(lead >= 0);
+      $("inlet-help").textContent = tr(lead >= 0 ? GardenPath.fish[lead].guide :
+        !gift ? (full ? "植えた順に、森で雨が降る。" : "島に触れて、好きな順に三粒植える。") :
         joined ? (gift.work === "teach" ? "島に触れると、ナギが一拍遅れて歌う。" : "島に触れると、水路が一拍遅れて歌う。") :
         gift.work === "teach" ? "ナギの拍に鳥が応える。島に触れて灯をともす。" : "水路が海まで届いた。島に触れて灯をともす。");
       const song = $("inlet-song");
@@ -4891,6 +5016,7 @@
       ports.forEach((port,i) => {
         port.textContent = treeName(i);
         port.dataset.lit = String(lit(i));
+        port.dataset.guide = String(i === lead);
         port.dataset.beat = "";
         port.dataset.level = String(levels[i]);
         const action = joined ? tr("この音から輪唱する") : gift ? tr(lit(i) ? "灯がともった" : "灯をともす") : full ? tr("聴き直す") : tr("種を植える");
@@ -5581,7 +5707,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e76", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e77", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -5600,7 +5726,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e76", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e77", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -5711,7 +5837,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e76", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e77", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

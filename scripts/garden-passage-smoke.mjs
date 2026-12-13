@@ -225,6 +225,37 @@ console.log("528 stroll smoke PASS (banks, deck, guide, three koi, canvas fallba
 
 // The landing order is a musical phrase, including when several seeds share an island.
 const { Inlet } = harness();
+{
+  const { fish, current, dock } = harness().GardenPath;
+  for (const [w,h,layout] of [[740,360,"side"],[420,420,"compact"],[320,568,"compact"],[390,844,"below"]]) {
+    const berth = dock(w,h);
+    assert.equal(berth.layout,layout);
+    assert(berth.x > .71 || berth.y > .64);
+  }
+  assert.equal(Inlet.leader(Inlet.empty()), -1);
+  for (const [i,koi] of fish.entries()) {
+    assert(en[koi.name] && en[koi.guide]);
+    assert(html.includes('id="koi-' + i + '"'));
+    const tide = { ...Inlet.empty(), koi: i };
+    assert.equal(Inlet.leader(tide), i);
+    const other = (i+1)%3;
+    Inlet.land(tide, null, other);
+    assert.equal(Inlet.leader(tide), -1);
+    assert.deepEqual(Array.from(tide.seeds), [other]);
+    tide.seeds.pop();
+    assert.equal(Inlet.leader(tide), i);
+    const returned = Inlet.harvest(tide, { first:[other,i,i] });
+    assert.equal(returned.koi, i);
+    assert.equal(Inlet.leader(returned), -1);
+    assert.equal(returned.lights, 0);
+  }
+  for (const [x,y] of [[36,85],[11,15],[20,60]]) {
+    const stream = current(20,60,x,y,-42);
+    assert.deepEqual([stream(0).x,stream(0).y,stream(1).x,stream(1).y],[20,60,x,y]);
+    for (const t of [0,.5,1]) assert(Number.isFinite(stream(t).angle));
+  }
+}
+console.log("Koi guide smoke PASS (three guides, free choice, undo, return, current)");
 for (const seeds of phrases) {
   const tide = Inlet.empty();
   for (const tree of seeds) assert.equal(Inlet.land(tide, null, tree)[0].tree, tree);
