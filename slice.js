@@ -3965,6 +3965,7 @@
     const ripples = Array.from({length:560},()=>[rnd(),rnd(),rnd()]);
     const motes = Array.from({length:110},()=>[rnd()*16-8,rnd()*19-5,rnd()*2.8+.27]);
 
+    let mirror;
     return function paint(p, time, wave, berth) {
       const W = canvas.width, H = canvas.height;
       const f = Math.min(H*1.13, Math.max(W*.63, Math.min(H*.93,W*1.04)));
@@ -3979,57 +3980,78 @@
       const moon = p.peek ? 0 : .255 - yaw, mx = W/2 + f*Math.tan(moon);
       const radius = p.peek ? Math.min(W,H)*.106 : f*.074, rise = p.peek ? H*.5 : f*.257;
       const moonUp = cos(moon) > 0 && mx > -W && mx < 2*W;
-      const sky = wash(ctx,horizon-f*.57,horizon,[[0,"#06162f"],[.35,"#233364"],[.65,"#834d7a"],[.87,"#de7458"],[1,"#ffbc6e"]]);
-      ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
-      for(const [angle,alt,r] of stars) {
-        const a = angle-yaw, x = W/2 + f*Math.tan(a);
-        if(cos(a)>0 && x>0 && x<W) oval(ctx,x,horizon-f*alt,1.6*r,1.6*r,"#ffe5c1b5");
-      }
-      if(moonUp) {
-        glow(ctx,mx,horizon-rise,radius*4,"#ffbf749e");
-        glow(ctx,mx,horizon-rise,radius*1.6,"#ffdc7e");
-        oval(ctx,mx,horizon-rise,radius,radius,"#fff6d6");
-      }
-      for(let i=0;i<3;i++) {
-        const ridge=[[0,horizon+1]];
-        for(let x=0;x<W+7;x+=7) {
-          const a=Math.atan((x-W/2)/f)+yaw;
-          const h=.08-i*.023+.027*sin(9*a+i*5)+.014*sin(26*a+i*7)+.006*cos(a*73+i)+.0016*sin(a*153);
-          ridge.push([x,horizon-f*h]);
+      p.hit = null;
+      function backdrop(ctx) {
+        const sky = wash(ctx,horizon-f*.57,horizon,[[0,"#06162f"],[.35,"#233364"],[.65,"#834d7a"],[.87,"#de7458"],[1,"#ffbc6e"]]);
+        ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+        for(const [angle,alt,r] of stars) {
+          const a = angle-yaw, x = W/2 + f*Math.tan(a);
+          if(cos(a)>0 && x>0 && x<W) oval(ctx,x,horizon-f*alt,1.6*r,1.6*r,"#ffe5c1b5");
         }
-        fill(ctx,[...ridge,[W,horizon+1]],["#75365085","#583550c9","#342844"][i]);
-      }
-      const water=wash(ctx,horizon,H,[[0,"#f3985b"],[.2,"#a55851"],[.59,"#3e3551"],[1,"#0b2330"]]);
-      ctx.fillStyle=water; ctx.fillRect(0,horizon,W,H-horizon);
-      if(moonUp && !p.peek) {
-        const ry = horizon + rise;
-        ctx.save(); ctx.beginPath(); ctx.rect(0,horizon,W,H-horizon); ctx.clip();
-        glow(ctx,mx,ry,4.4*radius,"#ffb15dce");
-        for(let j=-radius;j<radius;j+=2) {
-          const r=Math.sqrt(radius*radius-j*j);
-          ctx.fillStyle="#ffe8aa";
-          ctx.fillRect(mx-r+sin(j*.41+time*2)*4,ry+j,r*2,1.87);
+        if(moonUp) {
+          glow(ctx,mx,horizon-rise,radius*4,"#ffbf749e");
+          glow(ctx,mx,horizon-rise,radius*1.6,"#ffdc7e");
+          oval(ctx,mx,horizon-rise,radius,radius,"#fff6d6");
+        }
+        for(let i=0;i<3;i++) {
+          const ridge=[[0,horizon+1]];
+          for(let x=0;x<W+7;x+=7) {
+            const a=Math.atan((x-W/2)/f)+yaw;
+            const h=.08-i*.023+.027*sin(9*a+i*5)+.014*sin(26*a+i*7)+.006*cos(a*73+i)+.0016*sin(a*153);
+            ridge.push([x,horizon-f*h]);
+          }
+          fill(ctx,[...ridge,[W,horizon+1]],["#75365085","#583550c9","#342844"][i]);
+        }
+        const water=wash(ctx,horizon,H,[[0,"#f3985b"],[.2,"#a55851"],[.59,"#3e3551"],[1,"#0b2330"]]);
+        ctx.fillStyle=water; ctx.fillRect(0,horizon,W,H-horizon);
+        if(moonUp && !p.peek) {
+          const ry = horizon + rise;
+          ctx.save(); ctx.beginPath(); ctx.rect(0,horizon,W,H-horizon); ctx.clip();
+          glow(ctx,mx,ry,4.4*radius,"#ffb15dce");
+          for(let j=-radius;j<radius;j+=2) {
+            const r=Math.sqrt(radius*radius-j*j);
+            ctx.fillStyle="#ffe8aa";
+            ctx.fillRect(mx-r+sin(j*.41+time*2)*4,ry+j,r*2,1.87);
+          }
+          ctx.restore();
+        }
+        const guideZ = Math.min(cz + 2.95,15);
+        const guide = { image: spirit, x: -.31, z: guideZ, size: .99, y: height(guideZ)+.4+.07*sin(time*2.2) };
+        const seen = [];
+        for(const o of p.peek ? objects : [...objects,guide]) {
+          const [x,k] = project(o.x,o.z), size = o.size*k;
+          if (!(k>0 && k < f/.19 && x+size*.5>=0 && x-size*.5<=W)) continue;
+          const foot = horizon+(eye-o.y)*k;
+          if(foot-size>H || (foot<0 && !p.peek)) continue;
+          seen.push({...o,x,k,foot,size});
+        }
+        seen.sort((a,b)=>a.k-b.k);
+        ctx.save(); ctx.translate(0,2*horizon); ctx.scale(1,-1); ctx.globalAlpha=p.peek ? .24 : .44;
+        for(const o of seen) {
+          const y=horizon-(eye+o.y)*o.k;
+          ctx.drawImage(o.image,o.x-o.size*.5,y-o.size,o.size,o.size);
         }
         ctx.restore();
+        return seen;
       }
-      const guideZ = Math.min(cz + 2.95,15);
-      const guide = { image: spirit, x: -.31, z: guideZ, size: .99, y: height(guideZ)+.4+.07*sin(time*2.2) };
-      p.hit = null;
-      const seen = [];
-      for(const o of p.peek ? objects : [...objects,guide]) {
-        const [x,k] = project(o.x,o.z), size = o.size*k;
-        if (!(k>0 && k < f/.19 && x+size*.5>=0 && x-size*.5<=W)) continue;
-        const foot = horizon+(eye-o.y)*k;
-        if(foot-size>H || (foot<0 && !p.peek)) continue;
-        seen.push({...o,x,k,foot,size});
+      // Only the reflection is fixed while looking down. Keep the ripples, moon,
+      // fireflies and fish live, and release the backing surface on looking up.
+      let seen;
+      if (p.peek) {
+        if (!mirror || mirror.z!==cz || mirror.image.width!==W || mirror.image.height!==H) {
+          const image=document.createElement("canvas");
+          image.width=W; image.height=H;
+          const buffer=image.getContext("2d",{alpha:false});
+          mirror={image,z:cz,seen:buffer && backdrop(buffer)};
+        }
+        if (mirror.seen) {
+          ctx.drawImage(mirror.image,0,0);
+          seen=mirror.seen;
+        } else seen=backdrop(ctx);
+      } else {
+        mirror=null;
+        seen=backdrop(ctx);
       }
-      seen.sort((a,b)=>a.k-b.k);
-      ctx.save(); ctx.translate(0,2*horizon); ctx.scale(1,-1); ctx.globalAlpha=p.peek ? .24 : .44;
-      for(const o of seen) {
-        const y=horizon-(eye+o.y)*o.k;
-        ctx.drawImage(o.image,o.x-o.size*.5,y-o.size,o.size,o.size);
-      }
-      ctx.restore();
       for (const [u,v,r] of ripples) {
         const x = ((u-yaw*.47+4)%1)*W+6*sin(v*56+time), y=horizon+(H-horizon)*v*v;
         const lit = moonUp && abs(x-mx)<radius*(.43+v*2);
@@ -4061,7 +4083,8 @@
         if(k>0 && u>0 && u<W && y<=H && k*r>.55) oval(ctx,u,y,k*r,k*r*.52,color);
       }
       const deck=(x,z,h=0)=>[x,height(z)+h,z];
-      for(let i=0;i<15;i++) {
+      // The pond camera faces away from the bridge, beyond its near clip plane.
+      if (!p.peek) for(let i=0;i<15;i++) {
         const n= c>0 ? 14-i : i, a=n*.6, b=(n+1)*.6;
         face([deck(-1.16,a),deck(1.16,a),deck(1.16,b),deck(-1.16,b)],"#292433");
         for(const sign of [-1,1]) {
@@ -4139,10 +4162,12 @@
     };
   }
 
-  function stroll528(origin, finish, ring, tide, resume) {
+  function stroll528(origin, finish, ring, tide, resume, drawing) {
     const canvas = $("stroll-scene"), ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return null;
-    const paint = paintGarden(canvas, ctx, tide);
+    // Only a direct trip back from the boat can reuse the same garden. Bridge
+    // lights are baked into it. Keep the fish on the same part of their orbit.
+    const paint = drawing && drawing.lights===tide.lights ? drawing.paint : paintGarden(canvas, ctx, tide);
     const { guide, target, move, clamp, span, end, place } = GardenPath;
     const follow = $("stroll-follow"), water = $("stroll-water"), pad = $("stroll-pad");
     const label = $("stroll-place"), help = $("stroll-help");
@@ -4157,7 +4182,7 @@
     const inletButton = $("stroll-inlet"), school = $("pond-koi");
     const pool = $("stroll"), fishButtons = school ? Array.from(school.children) : [];
     let width=0, height=0, lastSelection, berth;
-    let frame=0, last=0, time=0, until=0, wave, stop, drag, stick, dx=0, dz=0, active=true;
+    let frame=0, last=0, time=drawing?.time ?? 0, until=0, wave, stop, drag, stick, dx=0, dz=0, active=true;
     const keys = new Set(), release = [];
     function listen(node, name, fn) {
       node.addEventListener(name, fn);
@@ -4272,7 +4297,8 @@
       status(); wake();
     });
     if (inletButton) listen(inletButton,"click",()=>{
-      if (p.peek) finish("inlet",{x:p.x,z:p.z,yaw:p.yaw,tilt:p.tilt,peek:true});
+      if (p.peek) finish("inlet",{x:p.x,z:p.z,yaw:p.yaw,tilt:p.tilt,peek:true},
+        {paint, time, lights:tide.lights});
     });
     listen(water,"click",()=>{
       if (water.hidden) return;
@@ -4884,7 +4910,7 @@
     const wander = $("path-wander"), stroll = $("stroll"), strollSound = $("stroll-sound");
     const canWalk = !!($("stroll-scene")?.getContext && wander && stroll && strollSound && $("stroll-exit"));
     let stopStroll, beforeStroll;
-    function exitStroll(destination, camera) {
+    function exitStroll(destination, camera, drawing) {
       if (!beforeStroll) return;
       stopStroll?.();
       stopStroll = null;
@@ -4893,7 +4919,7 @@
       const previous = beforeStroll;
       beforeStroll = null;
       if (destination === "inlet" && canSail) {
-        inletOrigin = { ...previous, camera };
+        inletOrigin = { ...previous, camera, drawing };
         return openInlet();
       }
       if (destination === "station") {
@@ -4914,14 +4940,14 @@
       return { mode, view };
     }
     function enterStroll(previous, camera) {
-      beforeStroll = previous;
+      beforeStroll = { mode:previous.mode, view:previous.view };
       mode = dialog.dataset.mode = "stroll";
       currentHz = 528;
       dialog.scrollTop = 0;
       dialog.setAttribute("aria-labelledby", "stroll-place");
       stroll.hidden = false;
       soundLabel();
-      try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, hz => play(null, false, hz), tide, camera); }
+      try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, hz => play(null, false, hz), tide, camera, previous.drawing); }
       catch (_) { stopStroll = null; }
       if (!stopStroll) { exitStroll(); wander.disabled = true; return; }
       play();
@@ -5086,6 +5112,8 @@
       if (mode !== "inlet") return;
       closeInlet();
       if (to === "forest") {
+        // Harvest replaces the tide. Release the old scene before growing the forest.
+        inletOrigin.drawing = null;
         stationOrigin = { mode: "inlet", hz: 417 };
         return startForest();
       }
@@ -5707,7 +5735,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e77", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e78", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -5726,7 +5754,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e77", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e78", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -5837,7 +5865,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e77", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e78", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
