@@ -881,6 +881,80 @@ html:lang(en) #path-verse { line-height: 1.6; }
 
 /* ひと駅ぶんの森。木の絵と、その下の名札の両方を同じ鍵にする。 */
 #passage[data-step="0"] #path-station { order: 1; flex-basis: auto; }
+#path-wander {
+  display: flex; align-items: center; gap: .75em; padding: 0 .9em;
+  font: 1rem var(--serif); color: #ffe4a6; letter-spacing: .05em;
+  border: 1px solid #ebd29880; background: #ffe5aa09; border-radius: 40px;
+}
+#path-wander::before {
+  content: ""; width: 1em; height: 1em; border-radius: 50%;
+  box-shadow: inset -.33em -.09em var(--gold); transform: rotate(25deg);
+}
+#passage[data-mode="stroll"] { overflow: hidden; background: #101936; }
+#passage[data-mode="stroll"] .path-page { display: none; }
+#stroll {
+  height: 100%; position: relative; display: flex; flex-direction: column; justify-content: space-between;
+  isolation: isolate; user-select: none; -webkit-user-select: none; touch-action: none;
+  font: .88rem/1.45 var(--serif); text-shadow: 0 1px 5px #08121f;
+}
+#stroll-scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; cursor: grab; touch-action: none; }
+#stroll-scene:active { cursor: grabbing; }
+#stroll header, .stroll-foot {
+  display: grid; align-items: center; pointer-events: none;
+  padding-inline: max(4vw, env(safe-area-inset-left)) max(4vw, env(safe-area-inset-right));
+}
+#stroll header {
+  grid-template-columns: 1fr auto 1fr; padding-block: max(12px, env(safe-area-inset-top)) 40px;
+  background: linear-gradient(#060c1ada, transparent);
+}
+#stroll button {
+  min-height: 44px; touch-action: manipulation; pointer-events: auto; text-shadow: inherit;
+  padding: 0 12px; border-radius: 30px; background: #08182199; border: 1px solid #ffefc83d;
+}
+#stroll-exit { justify-self: start; }
+#stroll-exit::before { content: "‹"; margin-right: .5em; }
+#stroll-sound { justify-self: end; }
+#stroll-sound::before { content: "♪"; margin-right: .45em; color: var(--gold); }
+#stroll-place { text-align: center; margin: 0; font: 1.05rem/1.5 var(--serif); letter-spacing: .12em; outline: none; }
+#stroll-place::before { content: "528  Hz"; display: block; color: #ffdfa0; font: .63rem/1.5 Georgia,serif; letter-spacing: .26em; }
+.stroll-foot {
+  grid-template-columns: auto 1fr; padding-block: 32px max(15px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #03121be6);
+}
+#stroll-pad {
+  position: relative; width: clamp(96px, 16vmin, 132px); aspect-ratio: 1; touch-action: none;
+  border-radius: 50%; border: 1px solid #ffe5b28a; pointer-events: auto; cursor: move;
+  background: radial-gradient(circle, #13253580 50%, #112136af 50.5%, #0714167d 66%, #ffdea322 66.5%);
+}
+#stroll-pad::before, #stroll-pad::after {
+  content: ""; position: absolute; left: 46%; top: 11%; width: 8%; height: 8%;
+  transform: rotate(45deg); border: solid #ffde9dd9; border-width: 1px 0 0 1px;
+}
+#stroll-pad::after { top: 79%; transform: rotate(225deg); }
+#stroll-pad i {
+  position: absolute; inset: 33%; border: 1px solid #fff2bd; border-radius: 50%;
+  background: radial-gradient(circle at 45% 40%, #ffe4a8, #e5bd7666); box-shadow: 0 0 24px #ffd98b63;
+}
+.stroll-actions { grid-column: 2; display: grid; justify-items: end; gap: 8px; }
+#stroll .stroll-actions button { padding: 0 1.1em; letter-spacing: .04em; background: #071c26cc; }
+#stroll #stroll-follow { color: #ffe4a5; border-color: #ffd883b3; }
+#stroll-follow::after { content: "  ›"; margin-left: .5em; }
+#stroll-help {
+  grid-column: 1 / -1; text-align: center; font: .79rem/1.5 system-ui, sans-serif;
+  letter-spacing: .035em; margin: 14px 0 0; color: #f7efd9;
+}
+@media (max-width: 390px), (max-height: 480px) {
+  #stroll { font-size: .78rem; }
+  #stroll-place { font-size: .9rem; letter-spacing: 0; }
+  #stroll button { padding: 0 8px; }
+  #stroll-help { margin-top: 6px; letter-spacing: 0; font-size: .72rem; }
+}
+@media (max-height: 480px) {
+  .stroll-foot { padding-block: 12px max(5px, env(safe-area-inset-bottom)); }
+  #stroll-pad { width: 86px; }
+  #stroll-help { position: absolute; bottom: 8px; left: 24%; right: 28%; }
+  #stroll header { padding-block: max(4px, env(safe-area-inset-top)) 15px; }
+}
 #passage[data-mode="station"] #path-ride {
   flex-basis: 100%; text-align: left; color: #ffe2a6;
   border-top: 1px solid var(--thread); font-family: var(--serif);

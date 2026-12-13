@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e73" />
+  <link rel="stylesheet" href="slice.css?v=e74" />
 </head>
 <body data-phase="surface" data-backdrop="entry">
   <div class="hz-bg" aria-hidden="true">
@@ -166,6 +166,7 @@
           </div>
           <div id="path-grid" hidden></div>
           <div class="path-moves">
+            <button type="button" id="path-wander" hidden data-i18n>528の庭を歩く</button>
             <button type="button" id="path-station" hidden></button>
             <button type="button" id="path-go"></button>
             <button type="button" id="path-back"></button>
@@ -178,6 +179,22 @@
         <button type="button" id="path-hear"></button>
       </footer>
     </div>
+    <section id="stroll" hidden aria-labelledby="stroll-place">
+      <canvas id="stroll-scene" aria-hidden="true"></canvas>
+      <header>
+        <button type="button" id="stroll-exit" data-i18n>小径へ戻る</button>
+        <h2 id="stroll-place" tabindex="-1" aria-live="polite"></h2>
+        <button type="button" id="stroll-sound"></button>
+      </header>
+      <div class="stroll-foot">
+        <div id="stroll-pad" aria-hidden="true"><i></i></div>
+        <div class="stroll-actions">
+          <button type="button" id="stroll-water" hidden></button>
+          <button type="button" id="stroll-follow"></button>
+        </div>
+        <p id="stroll-help"></p>
+      </div>
+    </section>
   </dialog>
 
   <dialog id="settings-dialog" class="hz-settings" aria-labelledby="settings-title" aria-describedby="settings-note">
@@ -203,7 +220,7 @@
       </div>
       <p class="hz-settings-hint" data-i18n>音は「沈む」のあとに鳴ります。0%で無音です。小さな音量から試してください。</p>
       <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E73</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E74</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
@@ -238,8 +255,8 @@
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
     //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e73";
-      const RUNTIME_URL = "slice.js?v=e73";
+      const SW_URL = "sw.js?v=e74";
+      const RUNTIME_URL = "slice.js?v=e74";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;
