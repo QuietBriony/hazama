@@ -23,7 +23,7 @@
   //   出るため、ダブルタップ/ダブルクリックの2打目が次の択を確定しない（E14 の暴発防止を reduced にも効かせる）。
   const REDUCED_UNLOCK_MS = 300;
   // E42: 読む/聴くためのページ内設定。spiral記憶とは分離し、storageへは書かない。
-  const Preferences = { fullText: false, textScale: 1, sound: true, readingComfort: false };
+  const Preferences = { fullText: false, textScale: 1, sound: true, readingComfort: false, canWalk: false, walk: null };
   // E43: 翻訳は表示だけの射影。原文/ノード/seed/進行/保存を変更しない。
   const Locale = (() => {
     let language = "ja", pack = null;
@@ -202,6 +202,7 @@
     if (sceneEl) sceneEl.setAttribute("aria-busy", b ? "true" : "false");
     syncReadingControl();
     // E34: 次の本文が始まったら、直前choicesから遅延中の進行要約を破棄する。
+    if (!b) Preferences.walk?.arrive();
     if (b && a11yStateTimer) {
       window.clearTimeout(a11yStateTimer);
       a11yStateTimer = 0;
@@ -1352,7 +1353,7 @@
   function renderNode(id, arrival = null) {
     let node = DATA.nodes[id];
     if (!node) return;
-    const instant = REDUCED || Preferences.fullText;
+    const instant = REDUCED || Preferences.fullText || !!Preferences.walk;
     const firstEver = state.steps === 0;                       // 起動直後の最初の1ノードはめくらない
     // 周回(reborn→zero)で cycle を深める＝同じ入口でも巡るほどテキストも“通る筋”も変わる。
     if (id === (DATA.start || "zero") && state.steps > 0) {
@@ -1361,7 +1362,10 @@
       applyCycleSkin();                    // B4: 周回が深まったら表紙スキン(--cycle-hue/pan)を取り直す
     }
     state.visits[id] = (state.visits[id] || 0) + 1;
-    if (id === "zero") descentEchoes.clear();
+    if (id === "zero") {
+      descentEchoes.clear();
+      state.whale=null;
+    }
     if (id !== "A" && ECHO_BANK[id]) descentEchoes.add(id);
     // 深度∞: below は周回ごとに手続き生成（底なしの質感差）。audio も周回で色付け。
     if (id === "below") {
@@ -1486,7 +1490,7 @@
       delay += chars.length * lineRevealMs + 360 + (line.gap || 0);
     });
 
-    const choiceDelay = instant ? 150 : delay + 220;
+    const choiceDelay = Preferences.walk ? 0 : instant ? 150 : delay + 220;
     window.setTimeout(() => {
       if (myToken !== revealToken) return;
       // E27: 通常到達なら早送りハンドラを畳む（choices 表示後の scene タップで二重描画しない）。
@@ -1661,6 +1665,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "hz-choice " + (c.kind || "") + (locked ? " locked" : "") + (newly ? " newly" : "");
+      btn.setAttribute("data-portal", String(node.choices.indexOf(c)));
       if (state.waiting && (state.id === "Omega" || state.id === "below" || state.waiting.asked)) btn.classList.add("meeting");
       if (!locked && c.kind === "retreat" && state.maxSink > 0.4) btn.classList.add("heavy");
       btn.innerHTML = `<span class="lead"></span>${sub ? `<span class="sub"></span>` : ""}`;
@@ -1941,6 +1946,8 @@
 
   // ---------- 縁（増分の終わり。沈みきり/辛うじて で分岐） ----------
   function renderEdge() {
+    Preferences.walkedToEdge=!!Preferences.walk;
+    Preferences.walk?.finish(true);
     const myToken = ++revealToken;
     const instant = REDUCED || Preferences.fullText;
     const attuned = isAttuned() && state.wagered;   // R2/E19: Ω は「核を賭けて貫いた(wager)」かつ認識合致の時だけ。賭けない/未達は浮上。
@@ -2153,6 +2160,9 @@
   // 再降下: transient（沈下/圧/戻り道/観測者/抗い）は新しく、spiral 層は保つ。
   // steps を保つ＝renderNode(zero) が周回を一つ深める（in-session の reborn→zero と同じ経路）。
   function descendAgain() {
+    // The garden has its own two ways in. Direct re-entry keeps the mode
+    // used at the end of the previous descent.
+    if(!state.fromGarden && Preferences.walkedToEdge && Preferences.canWalk)DepthWalk.begin();
     revealToken++;
     state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START;
     state.maxSink = 0; state.observer = 1; state.resisted = 0; state.refused = 0;
@@ -2550,6 +2560,42 @@
       }
       return true;
     }
+    // The garden's three voices travel down the lake an octave lower.
+    // Keep the answer on the same clock, inside the existing master volume.
+    function soundLake(hz,notes) {
+      if(inGarden || !on || !playing || !ctx || ctx.state!=="running" || document.hidden || !volume)return false;
+      const cue=gardenCues.find(v=>v.hz===hz);
+      if(!cue)return false;
+      clearTransients("lake",true);
+      const root=hz<240?hz:hz>600?hz*.25:hz*.5;
+      const now=ctx.currentTime+.02;
+      for(const {tree,at,voice} of notes) {
+        const f=root*[1,1.25,1.5][tree]*(voice==="water" ? .5:voice==="reply"?2:1);
+        const answer=voice!=="rain";
+        const tone=ctx.createOscillator(),g=ctx.createGain(),t=now+at,end=t+1.7;
+        tone.type=voice==="water"?"triangle":"sine";
+        tone.frequency.setValueAtTime(f,t);
+        g.gain.setValueAtTime(0,t);
+        g.gain.linearRampToValueAtTime(cue.gain*(answer ? .43:.81),t+.038);
+        g.gain.exponentialRampToValueAtTime(.0001,end);
+        tone.connect(g);g.connect(compressor);
+        trackTransient([tone],[tone,g],g,"lake");
+        tone.start(t);tone.stop(end);
+      }
+      if(notes.filter(n=>n.voice==="rain").length===3) {
+        const tone=ctx.createOscillator(),g=ctx.createGain(),t=now+1.35;
+        tone.frequency.setValueAtTime(root*.5,t);
+        tone.frequency.exponentialRampToValueAtTime(root*.75,t+.75);
+        tone.frequency.exponentialRampToValueAtTime(root*.375,t+2.95);
+        g.gain.setValueAtTime(0,t);
+        g.gain.linearRampToValueAtTime(cue.gain*.55,t+.58);
+        g.gain.exponentialRampToValueAtTime(.0001,t+3.09);
+        tone.connect(g);g.connect(compressor);
+        trackTransient([tone],[tone,g],g,"lake");
+        tone.start(t);tone.stop(t+3.1);
+      }
+      return true;
+    }
     // E45/E46: same authored sounds and shared space; circuit changes small response details only.
     function respond(cue) {
       if (!["enter", "descend", "recognition", "return", "resist"].includes(cue)) return false;
@@ -2706,11 +2752,13 @@
       } catch (e) {}
     }
     return {
+      soundLake, stopLake: () => clearTransients("lake", true),
       setGarden, chime, forestSong, stopForest: () => clearTransients("forest", true),
       start, toggle, setVolume, setCircuitEnabled, pulseOnce: (a) => beat(a), respond, glitchHit, setAxis, breath, suspendForVisibility, dispose,
       get circuitEnabled() { return circuitEnabled; },
       get circuitState() { return circuit.frame; },
       set onChange(callback) { onChange = typeof callback === "function" ? callback : () => {}; },
+      get available() { return supported(); },
       get transientCount() { return transients.size; },
       get volume() { return volume; },
       get on() { return on; },
@@ -3285,10 +3333,12 @@
     function label() {
       if (!chip) return;
       chip.textContent = tr(needsResume() ? "♪ 再開" : Audio.playing ? (Audio.volume === 0 ? "♪ 音量0" : "♪ 鳴っている") : "♪ 鳴らす");
+      if (Audio.available === false) { chip.disabled = true; chip.textContent = tr("♪ 音なし"); }
       chip.setAttribute("data-on", Audio.playing ? "true" : "false");   // E57: 文言が状態を伝える（鳴らす/鳴っている…）ので aria-pressed の二重状態を外す
       const sound = $("settings-sound");
       if (sound && entered) sound.checked = Audio.playing;
       if ($("passage")?.open) Passage?.soundLabel();
+      Preferences.walk?.sound();
     }
     // 「沈む」タップ（実手勢・同一document）の中で呼ばれる＝ここで resume が通る。
     Audio.onChange = label;
@@ -3778,6 +3828,7 @@
   // and the pond first. Plants are seeded ink cutouts, shared by land and reflection.
   function paintGarden(canvas, ctx, tide) {
     const { height, span, clamp } = GardenPath;
+    const swimmer=lakeBrush(ctx);
     const { sin, cos, abs, PI } = Math, tau = 2 * PI;
     let seed = 528;
     const rnd = () => ((seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296);
@@ -4324,6 +4375,24 @@
           ctx.fillStyle="#ffefc1c7";
           ctx.fillRect(mx-r+sin(j*.41+time*2)*3+wobble,ry+j,r*2,1.91);
         }
+        if (p.whale) {
+          const {x,y,angle}=p.whale;
+          const u=unit*.087, lift=wave?.song ? Math.max(0,1-wave.age*.625) : 0;
+          ctx.save();
+          ctx.translate(W*x,H*y);
+          ctx.rotate(angle+.052*sin(time*1.3));
+          ctx.scale(u,u);
+          glow(ctx,0,0,2.68,"#55dee086");
+          ctx.globalAlpha=.91+lift*.09;
+          swimmer.starWhale(time+lift*.8,"#0e2040","#176079","#51b8b6","#aff9de","#fff2a5");
+          for(let j=0;j<3;j++){
+            const k=p.whale.stones[j].tree;
+            const size=.071+(lift>0 && Math.floor((1-lift)*3)===j ? .11:0);
+            swimmer.halo(.14+j*.286,-.18,.28,Inlet.colors[k],.79);
+            swimmer.glint(.14+j*.286,-.18,size,"#fffbe0");
+          }
+          ctx.restore();
+        }
         if (tide.koi>=0) {
           const k=GardenPath.koi(tide.koi,time);
           const stream=GardenPath.current(W*k.x,H*k.y,W*berth.x,H*berth.y,unit*(k.x>.5?-.085:.085));
@@ -4383,6 +4452,8 @@
     if (origin === "528-far_shore") Object.assign(p, { z:end, yaw:Math.PI });
     if (resume) Object.assign(p,resume);
     const inletButton = $("stroll-inlet"), school = $("pond-koi");
+    const whale=$("pond-whale"), song=state.whale;
+    let sung=false;
     const chimes = $("stroll-chimes");
     const bells = chimes ? Array.from(chimes.children) : [];
     const pool = $("stroll"), fishButtons = school ? Array.from(school.children) : [];
@@ -4447,10 +4518,14 @@
       write(label, p.peek ? "水鏡" : place(p.z));
       if (note) {
         if (help.textContent!==note) help.textContent=note;
+      } else if(p.peek && song && sung) {
+        const phrase=song.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ");
+        if(help.textContent!==phrase)help.textContent=phrase;
       } else if (p.peek && fish) {
         const caption = tr(fish.name) + "　·　" + fish.hz + " Hz";
         if (help.textContent!==caption) help.textContent=caption;
-      } else write(help, p.peek ? "鯉に触れると、一匹ずつ違う音" :
+      } else write(help, p.peek && song ? "鯨に触れると、あの三音が返る" :
+        p.peek ? "鯉に触れると、一匹ずつ違う音" :
         pier && !stop ? "小舟で入江へ。島に触れると、橋の音が変わる。" :
         tide.lights && p.z<0 ? "入江の灯が、石橋にともった。" :
         bank ? "戻ると、逆から響く。" : stop || p.z>=0 ? "石を踏むか、印に触れて鳴らす" : hint);
@@ -4458,6 +4533,7 @@
         !stop && !bank && p.z>=0 ? "bridge" : "bank";
       if (pool.dataset.view!==view) pool.dataset.view=view;
       if (school && school.hidden!==!p.peek) school.hidden=!p.peek;
+      if (whale && whale.hidden===!!(song && p.peek)) whale.hidden=!(song && p.peek);
       if (lastSelection!==tide.koi) {
         lastSelection=tide.koi;
         fishButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===tide.koi)));
@@ -4519,6 +4595,15 @@
       if (!w || !h) return;
       width=w; height=h;
       berth=GardenPath.dock(w,h);
+      // Leave the three koi, their boat and their tap targets undisturbed.
+      if(whale && song) {
+        const wide=w>=h*1.2;
+        p.whale={x:wide ? .145 : .118,y:wide ? .265 : .49,angle:wide ? -.28 : -1.74,stones:song.stones};
+        whale.style.left=p.whale.x*100+"%";
+        whale.style.top=p.whale.y*100+"%";
+        whale.style.width=Math.max(44,Math.min(w,h)*(wide ? .36 : .193))+"px";
+        whale.style.height=Math.max(44,Math.min(w,h)*(wide ? .187 : .36))+"px";
+      }
       if (inletButton) {
         inletButton.dataset.layout=berth.layout;
         inletButton.style.left=100*berth.x+"%";
@@ -4535,12 +4620,23 @@
       status();
     }
     function touchWater(x,y,picked) {
+      sung=false;
       const w=canvas.clientWidth, h=canvas.clientHeight;
       const positions=[0,1,2].map(i=>GardenPath.koi(i,time));
       const fish=picked ?? positions.findIndex(k=>Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,Math.min(w,h)*.093));
       wave={ x, y, age:0, fish };
       if(fish>=0) { tide.koi=fish; status(); }
       ring(positions[fish]?.hz); wake();
+    }
+    if(whale && song) {
+      whale.setAttribute("aria-label",tr("水底の鯨を呼ぶ"));
+      listen(whale,"click",()=>{
+        if(!p.peek || !p.whale)return;
+        sung=true;
+        wave={x:p.whale.x,y:p.whale.y,age:0,fish:-1,song:true};
+        ring(song.hz,Inlet.phrase(song.stones));
+        status();wake();
+      });
     }
     fishButtons.forEach((button,i)=>{
       const fish=GardenPath.fish[i];
@@ -5216,6 +5312,7 @@
     const ride = $("path-ride"), grove = $("forest"), score = $("forest-score"), reflection = $("path-reflection");
     const keys = [$("tree-0"), $("tree-1"), $("tree-2")];
     const canBoard = [ride, grove, score, reflection, $("forest-sky"), $("forest-keys"), $("forest-notes"), $("forest-hint"), ...keys].every(Boolean);
+    const readDive = $("path-read");
     const wander = $("path-wander"), stroll = $("stroll"), strollSound = $("stroll-sound");
     const canWalk = !!($("stroll-scene")?.getContext && wander && stroll && strollSound && $("stroll-exit"));
     let stopStroll, beforeStroll;
@@ -5265,7 +5362,10 @@
     }
     if (canWalk) {
       wander.onclick = () => {
-        if (active() && !wander.hidden && !beforeStroll) enterStroll(origin());
+        if (active() && !wander.hidden && !beforeStroll) {
+          const pond=mode==="walk" && step>6 && state.whale;
+          enterStroll(origin(),pond ? {z:GardenPath.middle,peek:true} : null);
+        }
       };
       $("stroll-exit").onclick = () => exitStroll();
       strollSound.onclick = () => sound.click();
@@ -5749,7 +5849,11 @@
       frame.hidden = atlas;
       grid.hidden = !atlas;
       viewpoints.hidden = !visiting || scene.hz !== 528;
-      if (canWalk) wander.hidden = !(mode === "walk" && step === 0) && viewpoints.hidden;
+      const reunion=home && canWalk && !!state.whale;
+      if (canWalk) {
+        wander.hidden = !reunion && !(mode === "walk" && step === 0) && viewpoints.hidden;
+        wander.textContent=tr(reunion ? "鯨のいる池へ" : "528の庭を歩く");
+      }
       if (atlas) fillGrid();
       if (!atlas) {
         if (viewpoints.hidden) showPicture(visiting ? scene.hz : scene.art, tr(visiting ? scene.name : scene.alt));
@@ -5769,6 +5873,7 @@
       $("path-verse").textContent = verse;
       const reminders = [];
       if (home && state.garden) reminders.push(tr(state.garden.homecoming));
+      if (reunion) reminders.push(tr("528の池で、鯨が三つの音を覚えている。"));
       if (gift && (departure || home || atWater())) reminders.push(tr(gift.line));
       keepsake.hidden = !reminders.length;
       keepsake.textContent = reminders.join("\n");
@@ -5778,7 +5883,9 @@
         reflection.textContent = "✧　".repeat(gift.blooms).trim();
       }
       if (!viewpoints.hidden) lookFrom(view);
-      go.textContent = tr(atlas ? "旅に戻る" : visiting ? "この音を連れていく" : scene.action);
+      const onFoot = crossing && Preferences.canWalk;
+      if (readDive) readDive.hidden = !onFoot;
+      go.textContent = tr(atlas ? "旅に戻る" : visiting ? "この音を連れていく" : onFoot ? "地下を歩く" : scene.action);
       back.hidden = atlas || (!visiting && !home && step === 0);
       const reentry = tide.lights ? "灯を連れて沈む" : "もう一度沈む";
       back.textContent = tr(visiting ? "九つの庭" : home ? reentry : crossing ? "岸に戻る" : "前の景色");
@@ -5788,7 +5895,7 @@
       $("path-progress").textContent = position + "◇ " + tr(selected.name);
       present(ring && !atlas);
     }
-    function leave(dive = false) {
+    function leave(dive = false, walk = true) {
       if (!dialog.open) return;
       if (beforeStroll) exitStroll();
       if (mode === "inlet") closeInlet();
@@ -5808,6 +5915,7 @@
       state.fromGarden = selected;
       state.fromForest = gift;
       state.fromInlet = tide;
+      if (walk && Preferences.canWalk) DepthWalk.begin();
       if (destination) confirmThen(destination.dive, descendAgain);
       else enter();
     }
@@ -5856,6 +5964,9 @@
       show(mode === "map" ? "walk" : "map", false);
     };
     go.onclick = touch.onclick = forward;
+    if (readDive) readDive.onclick = () => {
+      if (active() && mode === "walk" && step === 6 && !readDive.hidden) leave(true,false);
+    };
     back.onclick = () => {
       if (!active()) return;
       if (forest) return conduct(back);
@@ -5877,6 +5988,1986 @@
     return { open, soundLabel };
   })();
 
+  // E80　水底の回廊。ここでは風景と道だけを決める。行き先と代償は本編の選択から受け取る。
+  const Hollow = (() => {
+    // 景色、場所、立ち止まったときの一行、扉の短い名前（物語の元の順）。
+    const places = {
+      zero: ["tide","夜の船着場","「まだ、見ている？」", ["声を返す","灯を隠す"]],
+      zero_hold: ["moss","掌の洞","手の下を、木目の波が通った。", ["呼びかける"]],
+      A: ["orbit","五つの水門","錆びた糸が掌に触れる。", ["構造","身体","流れ","崩壊","並行"]],
+      B: ["orbit","継ぎ目の月","月の割れ目から向こうが見える。", ["覗く","目を離す"]],
+      C: ["rain","雨の玄関","二度、ひと呼吸、もう一度。家族の合図だ。", ["鍵を回す","足音を聞く","離れる"]],
+      D: ["prism","私を引く線","指一本で動かせそうな境界がある。", ["触れる","目を逸らす"]],
+      E: ["tide","影の井戸","井戸の底で、先に私が口を開いた。", ["影に問う","上へ"]],
+      E_noreturn: ["ice","帰らない梯子","上ろうとした足が、一段下に着く。", ["先へ"]],
+      F: ["orbit","書き換えの塔","読んだところから文字が変わる。", ["意図を読む"]],
+      G: ["bell","調律の間","靴音のほうへ、街の音が寄ってくる。", ["合わせる","止まる"]],
+      G_hold: ["bell","余韻の間","立ち止まっても、もう一拍。", ["受け入れる"]],
+      H: ["prism","裏返る影","影のほうから私を見てみる。", ["重なる"]],
+      I: ["tide","境の海","足首までは海だ。その上は？", ["ほどく","流れる"]],
+      J: ["park","真夜中の公園","誰も乗っていない。鎖だけが鳴っている。", ["答える","鎖を聞く","柵を出る"]],
+      K: ["ember","核の手前","赤い火のふちに、小さな継ぎ目がある。", ["外殻を開く"]],
+      L: ["eclipse","空をなぞる","何もないところを、光がよけて通る。", ["なぞる"]],
+      M: ["moss","二つの舵","後ろから、もう一組の手が重なる。", ["明け渡す","影に従う"]],
+      N: ["ice","一枚の境","足の裏に向かい側の鼓動が伝わる。", ["頷く","進む"]],
+      O: ["orbit","天球図の中心","目をこらすと、足の下に北がある。", ["中心に立つ","後ずさる"]],
+      O_hold: ["orbit","逃げる中心","退いた先にまた中心がある。", ["引き受ける"]],
+      P: ["bell","針の行方","私が動くのを待って、針が止まった。", ["針に従う","外れる"]],
+      Q: ["prism","編み直しの庭","糸の一本が私の袖につながっている。", ["奥へ","抜け出す"]],
+      R: ["orbit","地図の一点","遠くの地図に、私の立つ場所が光る。", ["点になる","滲む"]],
+      S: ["prism","鏡の裏岸","鏡の中にだけ岸がある。", ["裏を選ぶ","目を閉じる"]],
+      S_hold: ["prism","瞼の裏岸","目を閉じたまま、景色だけが裏返る。", ["目を開ける"]],
+      T: ["moss","息をする森","木の根を伝って、長い息が戻ってくる。", ["息を重ねる","息を止める"]],
+      U: ["prism","別の私の桟橋","向こうの私は、どの道を来たのだろう。", ["束ねる","ほどく"]],
+      V: ["orbit","光の配線","私の輪郭が、街の配線につながる。", ["身を預ける","線を引く"]],
+      W: ["ice","欠けた星","私の形をした穴へ、星がひとつ降りてくる。", ["埋める","抱える"]],
+      X: ["bell","ふたつの時計","片方の時計だけが進んでいる。", ["乗り換える","止まる"]],
+      X_hold: ["bell","止まった針","握っていた針が指先で震える。", ["手を離す"]],
+      Y: ["tide","舵を託す海","船のいない海に、舵だけが残っている。", ["握る","沈む","突き返す"]],
+      Z: ["eclipse","外殻の果て","足もとで、書かれた道が終わる。", ["線の下へ","留まる"]],
+      Omega: ["eclipse","物語の外側","この先を決める文字は、もうない。", ["さらに奥へ","目を離す"]],
+      below: ["prism","まだない底","降りるたび、違う底がひらく。", ["もう一段","読み返す"]],
+      reborn: ["dawn","夜の向こう","冷たい空気に、水の匂いが戻ってくる。", ["次の夜","深度Ωへ","浮上"]],
+      B_soma: ["moss","重みの岸","胸に沈んだ重さだけは、まだここにある。", ["胸に置く","流される"]],
+      D_soma: ["moss","土の掌","手はまだ、あの動きを覚えている。", ["なぞる","預ける"]],
+      F_soma: ["bell","風の通り道","波の芯に、動かないところがある。", ["波を見る","引くのを待つ"]],
+      J_soma: ["tide","沈むひと粒","水底に、ひと粒だけ光が残る。", ["拾い上げる","濁りを待つ"]],
+      N_soma: ["ember","残り火の炉","手を出すと、熱に重さがある。", ["量る","半歩引く"]],
+      S_soma: ["dawn","誰もいない灯台","誰も見ていないのに、灯は消えない。", ["線をたどる","静かに沈む"]],
+      V_soma: ["moss","背くらべの木","木に刻んだ印が、苔で読めなくなる。", ["手放す","抱える"]],
+      Y_soma: ["dawn","地盤の端","ここまで支えてくれたものが、下から響く。", ["地盤ごと","支えられる"]],
+      B_reso: ["rain","石鉢の水","石の雨だれが、葉の先で止まる。", ["葉をたどる","踵で待つ"]],
+      E_reso: ["moss","せき止める根","一本の根が水の向きを変えた。", ["根をたどる","流れに立つ"]],
+      H_reso: ["rain","雨を分ける木","枝を引けば、コップに雨が届きそうだ。", ["枝を引く","待つ"]],
+      M_reso: ["tide","青い縁の水辺","青い縁のコップに小さな波が立つ。", ["飲む","息を吹く"]],
+      S_reso: ["orbit","八つの月","月のひとつが、コップのふちで欠けている。", ["字を読む","裏返す"]],
+      Y_reso: ["tide","同じ岸","指の腹に、縁の小さな字が残る。", ["字を残す","水音を連れる"]],
+      B_casc: ["ember","砕ける天球","壁のひびから、燃える空が見える。", ["覗く","耳を澄ます"]],
+      E_casc: ["ice","凍った外殻","氷の下で何かがまだ動いている。", ["触れる","沈む"]],
+      H_casc: ["ice","透明な足場","足を置いたところだけ硝子が曇る。", ["芯へ","運ばれる"]],
+      M_casc: ["bell","二つの振り子","離れた振り子が同じ時を打つ。", ["底へ","共鳴する"]],
+      S_casc: ["ember","つなぎ直す火","いちど切れた線が、知らない形でつながる。", ["線を連れる","運ばれる"]],
+      Y_casc: ["orbit","拾い集めた街","ひびの数だけ、街に灯がついた。", ["配線ごと","最後の段"]],
+      B_other: ["prism","選ばなかった岸","私と同じ歩幅が向こう岸を進む。", ["見つめる","目を逸らす"]],
+      E_other: ["prism","別の夜の窓","隣の窓では違う夜が続いている。", ["抱える","沈む"]],
+      H_other: ["rain","二重の雨","雨の膜の向こうで私が傘を閉じる。", ["膜を破る","溶ける"]],
+      M_other: ["prism","入れ子の街","窓の中に街があり、その奥にも窓がある。", ["根へ","運ばれる"]],
+      S_other: ["dawn","いくつもの朝","いくつもの窓に一度に朝が来る。", ["一緒に","別々に"]],
+      Y_other: ["orbit","重なる足跡","何人ぶんもの足跡が、ひとつの靴におさまる。", ["ひとつに","見送る"]],
+      det_mirror: ["prism","鏡の裏道","鏡に映らないほうへ道が続く。", ["合流する"]],
+      det_memory: ["tide","消し跡の岸","消したはずの字が水に浮く。", ["抱えて進む"]],
+      det_cothink: ["bell","二人の鐘","ふたりぶんの考えが鐘を揺らす。", ["下りる"]],
+      det_otherself: ["park","隣のベンチ","選ばなかった私が隣に座る。", ["先へ"]],
+      det_scar: ["ember","ひびの小径","靴の下に、引き返した跡がある。", ["踏み越える"]],
+      det_handoff: ["bell","渡しすぎた夜","私の声だけが、少し遠い。", ["合流する","取り返す"]],
+      det_memlock: ["ice","凍る書庫","氷に閉じこめた記憶がきしむ。", ["合流する","覗く"]],
+      det_transparent: ["ice","透き通る回廊","暗がりに、透明なものの影だけがある。", ["合流する","確かめる"]],
+      det_bedrock: ["moss","重なる地層","いくつもの夜が固い足場になった。", ["合流する","踏みしめる"]],
+      det_eightview: ["orbit","八面の塔","八つの窓から同じ足もとが見える。", ["畳む","覗く"]]
+    };
+
+    const signs=[
+      ["swing","ブランコを揺らす",["J"]],
+      ["tree","枝に触れる",["H_reso","det_bedrock"]],
+      ["fire","火に手をかざす",["N_soma","det_scar"]],
+      ["grain","光の粒を拾う",["J_soma","det_memory"]],
+      ["key","鍵に触れる",["C","F"]],
+      ["wire","糸をたどる",["A","Q","V","Z"]],
+      ["ice","氷に触れる",["E_casc","det_memlock"]],
+      ["other","影を訪ねる",["E_other","M_other","E","H","S","det_mirror","det_otherself"]],
+      ["moon","月を覗く",["S_reso","B","L","O","det_eightview"]],
+      ["bell","鐘を鳴らす",["G","N","det_cothink","det_handoff"]],
+      ["helm","舵を回す",["Y"]],
+      ["shard","欠片を拾う",["S_casc","I","R","W","det_transparent"]]
+    ];
+    const point = (x,y) => ({ x,y });
+    const length = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+    const along = (a,b,t) => point(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t);
+    function project(p,a,b) {
+      const x=b.x-a.x, y=b.y-a.y;
+      const t=((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y||1);
+      return along(a,b,clamp01(t));
+    }
+    // The same disks and paths govern the paving, foot placement and the guide.
+    // Positive y is towards the person playing. A portal's doorstep faces the lake.
+    function plan(id,count,visit=1) {
+      const [style,name,cue,labels] = places[id];
+      const seed = hashStr("lake/"+id+"/"+visit);
+      const form = id==="zero" ? 0 : id==="A" ? 1 : seed%5;
+      const side = (seed&32) ? 1 : -1;
+      const stones=[], lanes=[];
+      function add(x,y,r,kind="rock") {
+        const p={x,y,r,kind};
+        stones.push(p);
+        return p;
+      }
+      function link(a,b,r=1,wood=false) { lanes.push({a,b,r,wood}); }
+      const spawn=add(0,5.35,2.05,"landing");
+      const mid=add(form===3 ? side*1.4 : 0,form===2 ? -1.2 : 0,form===0?3.25:form===1?2.9:2.32,"medallion");
+      const wings=[-1,1].map(s=>add(s*5.35,form===2?2.3:form===4?s*1.45:.1,form===1?1.85:1.43));
+      const wells=[point(mid.x,mid.y+1.05)];
+      if (form===2) {
+        for (const p of wings) link(spawn,p,1,true);
+      } else link(spawn,mid,form===0?1.47:1.13,form===3);
+      wings.forEach((p,i)=>{
+        const s=i?1:-1;
+        link(mid,p,form===3 ? .95:1.05,form!==1);
+        if (form===1 || form===4 || form===3&&s===side) link(spawn,p,.85,true);
+        const y=form===2?-1.32:form===3?-1.65*s:form===4?-2.2*s:1.4;
+        const well=add(s*8.55,y,1.92,"well");
+        link(p,well,.89,form!==0);
+        wells.push(point(well.x,well.y));
+      });
+      const dx=[0,0,6.9,5.18,4.32,3.94][count]||3.7;
+      const gates=Array.from({length:count},(_,i)=>{
+        const x=dx*(i-(count-1)/2);
+        const door=add(x,-5.92+Math.abs(x)*.122+(form===3 ? .55*Math.sign(x)*side:0),
+          count>3?1.72:2.05,"gate");
+        const wing=wings[Number(x>0)];
+        const viaWing=Math.abs(x)>((form===2||form===4)?1:4.4);
+        link(viaWing?wing:mid,door,count>3 ? .91:1.05,form===2||form===3);
+        if (Math.abs(x)>3 && (form===0||form===1||form===3)) link(viaWing?mid:wing,door,.82,true);
+        return point(door.x,door.y+.52);
+      });
+      const mark=signs.find(([, ,ids])=>ids.includes(id));
+      const bank=wings[(seed>>>4)&1];
+      const relic=mark && {kind:mark[0],action:mark[1],x:bank.x*.914,y:bank.y+.11};
+      return { id,seed,style,name,cue,labels,spawn,mid,gates,wells,stones,lanes,form,relic };
+    }
+    // Find the closest legal foothold, sliding along the parapet instead of
+    // teleporting across the water. The guide cannot use a narrower path.
+    const margin=.18;
+    function floor(map,p) {
+      let best=Infinity, next=p;
+      function check(q,r) {
+        const d=length(q,p), gap=d-r+margin;
+        if (gap<best) {
+          best=gap;
+          next=gap<=0 ? p : along(q,p,(r-margin)/d);
+        }
+      }
+      for (const s of map.stones) {
+        check(s,s.r);
+        if (best<=0) return p;
+      }
+      for (const l of map.lanes) {
+        check(project(p,l.a,l.b),l.r);
+        if (best<=0) return p;
+      }
+      return next;
+    }
+    // Clip the entire guided segment against the paved disks and bridge
+    // strips. Sampling can miss a narrow patch of water at a junction.
+    function clear(map,a,b) {
+      const dx=b.x-a.x,dy=b.y-a.y,n=dx*dx+dy*dy;
+      if(n<1e-12)return true;
+      const ranges=[];
+      for(const s of map.stones){
+        const x=s.x-a.x,y=s.y-a.y;
+        const d=(s.r-margin)**2*n-(x*dy-y*dx)**2;
+        if(d<0)continue;
+        const k=(dx*x+dy*y)/n, half=Math.sqrt(d)/n;
+        if(k+half>=0 && k-half<=1)ranges.push([k-half,k+half]);
+      }
+      // Both rounded ends of a bridge are contained in the adjacent disks.
+      for(const lane of map.lanes){
+        const u=lane.b.x-lane.a.x,v=lane.b.y-lane.a.y,L=Math.hypot(u,v);
+        const x=a.x-lane.a.x,y=a.y-lane.a.y,r=(lane.r-margin)*L;
+        let from=0,to=1;
+        function clip(z,delta,low,high) {
+          if(Math.abs(delta)<1e-10) return z>=low && z<=high;
+          const p=(low-z)/delta,q=(high-z)/delta;
+          from=Math.max(from,Math.min(p,q));
+          to=Math.min(to,Math.max(p,q));
+          return from<=to;
+        }
+        if(clip(x*u+y*v,dx*u+dy*v,0,L*L) && clip(x*v-y*u,dx*v-dy*u,-r,r))
+          ranges.push([from,to]);
+      }
+      ranges.sort((p,q)=>p[0]-q[0]);
+      let edge=0;
+      for(const [start,stop] of ranges) {
+        if(start>edge+1e-9)return false;
+        edge=Math.max(edge,stop);
+        if(edge>=1-1e-9)return true;
+      }
+      return false;
+    }
+    // A click may see across water. Route via island centers, then omit
+    // intermediate stops where the whole shortcut is on solid ground.
+    function route(map,from,to) {
+      const end=floor(map,to);
+      if (clear(map,from,end)) return [end];
+      const points=[from,...map.stones,end], last=points.length-1;
+      const cost=points.map(()=>Infinity), prev=[], used=new Set();
+      cost[0]=0;
+      for (;;) {
+        let best=Infinity,k=-1;
+        for (let i=0;i<=last;i++) if (!used.has(i) && cost[i]<best) { best=cost[i];k=i; }
+        if (k<0) return [];
+        if (k===last) break;
+        used.add(k);
+        for (let i=1;i<=last;i++) {
+          const d=best+length(points[k],points[i]);
+          if (!used.has(i) && d<cost[i] && clear(map,points[k],points[i])) {
+            cost[i]=d;prev[i]=k;
+          }
+        }
+      }
+      const stops=[];
+      for(let k=last;k>0;k=prev[k]) stops.unshift(points[k]);
+      return stops;
+    }
+    function move(map,p,dx,dy) {
+      const steps=Math.ceil(Math.hypot(dx,dy)/.105);
+      for (let i=0;i<steps;i++) p=floor(map,point(p.x+dx/steps,p.y+dy/steps));
+      return p;
+    }
+    return { places, plan, point, length, along, floor, route, move };
+  })();
+  // The lake and the garden share one animal. Keep the same silhouette, fin
+  // strokes and constellation marks when the traveller sees it in the pond.
+  function lakeBrush(context) {
+    let c=context;
+    const {sin,cos}=Math,tau=Math.PI*2;
+    const by=(x,y,w,h,tint)=>{c.fillStyle=tint;c.fillRect(x,y,w,h);};
+    function finish(fill,stroke,width=1) {
+      if (fill) {c.fillStyle=fill;c.fill();}
+      if (stroke) {c.strokeStyle=stroke;c.lineWidth=width;c.stroke();}
+    }
+    function oval(x,y,a,b,fill,stroke,width=1,angle=0) {
+      c.beginPath();c.ellipse(x,y,Math.max(.001,a),Math.max(.001,b),angle,0,tau);
+      finish(fill,stroke,width);
+    }
+    function shape(points,fill,stroke,width=1) {
+      c.beginPath();
+      for(let i=0;i<points.length;i+=2) c.lineTo(points[i],points[i+1]);
+      if(fill)c.closePath();
+      finish(fill,stroke,width);
+    }
+    function stroke(x,y,X,Y,color,width=1) {shape([x,y,X,Y],null,color,width);}
+    function fade(y,Y,...colors) {
+      const a=c.createLinearGradient(0,y,0,Y);
+      colors.forEach((v,i)=>a.addColorStop(i/(colors.length-1),v));
+      return a;
+    }
+    function halo(x,y,r,tint,power=1) {
+      const g=c.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0,tint);g.addColorStop(.33,tint+"78");g.addColorStop(1,tint+"00");
+      const a=c.globalAlpha;
+      c.globalAlpha=a*power;
+      by(x-r,y-r,r*2,r*2,g);
+      c.globalAlpha=a;
+    }
+    function glint(x,y,r,color) {
+      shape([x-r,y,x-r*.17,y-r*.21,x,y-r*1.52,x+r*.16,y-r*.21,
+        x+r,y,x+r*.16,y+r*.21,x,y+r*1.52,x-r*.17,y+r*.21],color);
+    }
+    function arch(x,y,r,height,fill,edge,width=1) {
+      c.beginPath();
+      c.moveTo(x-r,y);c.lineTo(x-r,y-height+r*1.34);
+      c.bezierCurveTo(x-r,y-height+r*.56,x-r*.26,y-height+r*.32,x,y-height);
+      c.bezierCurveTo(x+r*.26,y-height+r*.32,x+r,y-height+r*.56,x+r,y-height+r*1.34);
+      c.lineTo(x+r,y);
+      finish(fill,edge,width);
+    }
+    function starWhale(t,dark,water,mist,moon,gold) {
+      const flick=.27*sin(t*1.6),flap=.16*cos(t*1.64);
+      c.beginPath();c.moveTo(-1.35,-.14);
+      c.bezierCurveTo(-1.91,flick-.56,-2.15,flick-.45,-2.29,flick-.88);
+      c.quadraticCurveTo(-1.7,flick-.9,-1.49,flick-.49);
+      c.quadraticCurveTo(-1.33,flick-1,-.98,flick-1.02);
+      c.quadraticCurveTo(-.94,flick-.57,-1.35,-.14);
+      finish(water,moon,.014);
+      c.beginPath();c.moveTo(-1.52,flick-.42);
+      c.bezierCurveTo(-.8,.56,-.26,-.62,.91,-.44);
+      c.bezierCurveTo(1.62,-.38,1.761,-.02,1.57,.25);
+      c.bezierCurveTo(1.15,.79,.19,.62,-.39,.387);
+      c.quadraticCurveTo(-1.4,.21,-1.52,flick-.42);
+      finish(fade(-.44,.56,dark,water,mist,moon),moon,.018);
+      for(let i=0;i<4;i++){
+        c.beginPath();c.moveTo(1.55,.155+i*.036);
+        c.quadraticCurveTo(1.16,.48+i*.06,.37,.426+i*.038);finish(null,moon+"a0",.011);
+      }
+      c.beginPath();c.moveTo(.36,.21);
+      c.quadraticCurveTo(.086,.731+flap,-.63,.73+flap);
+      c.quadraticCurveTo(-.18,.54+flap,-.16,.17);finish(water,moon,.014);
+      oval(1.055,.053,.071,.064,dark,gold,.01);glint(1.064,.047,.041,gold);
+      for(let i=0;i<17;i++){
+        const x=-.71+.125*i,y=.048+.171*cos(i*.308+.12);
+        oval(x,y,.013+(i%3)*.007,.014+(i%3)*.006,moon);
+        if(i%4===0)glint(x,y-.089,.032,gold);
+      }
+      for(let i=0;i<8;i++)oval(-1.54-.17*i,flick*.34+.29*sin(.8*i+t*.77),.034,.034,null,moon+"ab",.008);
+    }
+    return { use:surface=>c=surface,by,finish,oval,shape,stroke,fade,halo,glint,arch,starWhale };
+  }
+
+  // A quiet, north-up chart of this particular room. It uses the same ground
+  // as the main view, including the two shores that may be off a phone screen.
+  function chartHollow(canvas,room,doors,hunt,player) {
+    const c=canvas.getContext("2d");
+    if(!c)return null;
+    const w=canvas.width,h=canvas.height,unit=w/23,rise=h/16.8;
+    const {oval,shape,stroke,glint,halo}=lakeBrush(c);
+    const ink="#082032",sea="#7dc3c2",gold="#ffd987";
+    const xy=p=>[w/2+p.x*unit,h/2+p.y*rise];
+    const marks=[];
+    c.clearRect(0,0,w,h);
+    c.save();
+    c.lineCap="round";
+    for(let r=2;r<14;r+=2)oval(w*.5,h*.5,r*unit,r*rise,null,sea+"21",1.7);
+    for(let i=0;i<24;i++) {
+      const a=i*Math.PI/12;
+      stroke(w/2,h/2,w/2+14*unit*Math.cos(a),h/2+14*rise*Math.sin(a),sea+"18",1.6);
+    }
+    for(const edge of [true,false]){
+      const color=edge?sea+"c4":"#134354",rim=edge?2.4:0;
+      for(const {a,b,r} of room.lanes) stroke(...xy(a),...xy(b),color,(r-.18)*rise*2+rim*2);
+      for(const p of room.stones) oval(...xy(p),p.r*unit+rim,p.r*rise+rim,color);
+    }
+    c.setLineDash([4,9]);
+    for(const l of room.lanes)stroke(...xy(l.a),...xy(l.b),"#8cebe5b3",3);
+    c.setLineDash([]);
+    c.textAlign="center";c.textBaseline="middle";
+    c.font="600 36px Georgia, serif";
+    function pin(p,hit,color) {
+      marks.push({p,hit});
+      const [x,y]=xy(p);
+      halo(x,y,unit*1.54,color,.28);
+      oval(x,y,31,31,ink,color,3.2);
+      return [x,y];
+    }
+    doors.forEach((d,i)=>{
+      const [x,y]=pin(room.gates[i],{kind:"gate",i},d.color);
+      if(d.locked)shape([x-12,y,x,y-14,x+12,y,x,y+14,x-12,y],null,d.color,3.7);
+      else {c.fillStyle=d.color;c.fillText(String(i+1),x,y+2);}
+    });
+    room.wells.forEach((p,i)=>{
+      const tree=hunt.tones[i].tree,color=Inlet.colors[tree];
+      const [x,y]=pin(p,{kind:"well",i},color);
+      c.save();c.translate(x-21,y-21);c.scale(1.75,1.75);
+      c.strokeStyle=color;c.lineWidth=1.92;c.stroke(new Path2D(Inlet.glyphs[tree]));
+      c.restore();
+      if(hunt.found.includes(i)) {
+        oval(x+24,y+19,13,13,color,ink,2);
+        shape([x+17,y+19,x+22,y+24,x+31,y+13],null,ink,3.8);
+      }
+    });
+    if(room.relic) {
+      const color=hunt.seen.has(room.id)?sea:gold;
+      const [x,y]=pin(room.relic,{kind:"relic"},color);
+      glint(x,y,15,color);
+    }
+    const [x,y]=xy(player);
+    const close=marks.some(m=>Hollow.length(m.p,player)<1.18);
+    const v=close?y+36:y;
+    halo(x,v,unit*.92,"#ff6e40",.65);
+    oval(x,v,14,14,"#fc6538","#fff3cc",3.5);
+    c.restore();
+    return (sx,sy)=>{
+      const p=Hollow.point((sx-.5)*23,(sy-.5)*16.8);
+      let best=1.7,picked=null;
+      for(const m of marks){
+        const d=Hollow.length(p,m.p);
+        if(d<best){best=d;picked=m.hit;}
+      }
+      if(picked)return picked;
+      const end=Hollow.floor(room,p);
+      return Hollow.length(end,p)<.52 ? {kind:"floor",end} : null;
+    };
+  }
+  // E80　湖の奥、歩ける石、旅人を別々に描く。奥の街と足元は部屋または寸法が
+  // 変わるときだけ作り直す。旅人と灯の座標はすべて Hollow と共用。
+  function paintHollow(canvas, ctx, map, doors, still) {
+    const palettes = {
+      // deep stone, water, mist, sky light, fire, lichen
+      tide:    ["#071826","#12455a","#327d8a","#91f3ed","#ffc37a","#398e86"],
+      orbit:   ["#121529","#2e3760","#666ab0","#c9cfff","#ffb970","#7272ab"],
+      moss:    ["#081f21","#174341","#478266","#bbefae","#ffc36c","#71b170"],
+      rain:    ["#101a2c","#1e3657","#437496","#b1dffc","#ffb16c","#498986"],
+      prism:   ["#15142e","#40326a","#90639d","#f5bdda","#82ecec","#9781c8"],
+      ice:     ["#0c2334","#205076","#4d99ba","#d9f9ff","#aed9ff","#78b6ce"],
+      bell:    ["#132233","#36465b","#ac7362","#ffe0a4","#ffd16d","#bc9469"],
+      park:    ["#0c172c","#252d57","#6964a4","#debce4","#ffd996","#427e80"],
+      ember:   ["#230f1e","#532331","#ad4942","#ffb875","#ffdc8c","#b05845"],
+      eclipse: ["#100f21","#2d2040","#873e62","#f79896","#ffdb94","#875a90"],
+      dawn:    ["#141d31","#3d4262","#d27b72","#ffe7b5","#ffcd83","#79ada0"]
+    };
+    const [dark,water,mist,moon,gold,moss]=palettes[map.style];
+    const pi=Math.PI, tau=2*pi, {cos,sin}=Math;
+    const layer=()=>document.createElement("canvas");
+    const far=layer(), stone=layer();
+    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,toneBounds;
+    let c, random;
+    const rnd=n=>random()*n;
+    const {use,by,finish,oval,shape,stroke,fade,halo,glint,arch,starWhale}=lakeBrush(ctx);
+    function canopy(W,L,x) {
+      // Spires are silhouettes in three layers. Their foundations stop at the waterline.
+      for(let row=0;row<3;row++) {
+        const tint=[mist,water,dark][row];
+        for(let X=-L*.24;X<W+L*.2;) {
+          const a=(.015+rnd(.077))*(1+.38*row)*L;
+          const distance=Math.min(1,Math.abs(X-x)/(L*1.5));
+          const height=(.035+rnd(.16)+distance*(.16+rnd(.65)))*(1-row*.16)*L;
+          const y=L-height;
+          c.globalAlpha=.46+row*.16;
+          by(X,y,a,height,tint);
+          by(X,y,a*.27,height,"#0c142335");
+          if (rnd(1)>.36) {
+            const top=y-a*(.52+rnd(1.25));
+            shape([X-a*.1,y,X+a*.5,top,X+a*1.1,y],tint);
+            stroke(X+.5*a,top,X+.5*a,top-a*.88,tint,.75);
+            if (rnd(1)>.6) oval(X+.5*a,top-a*.8,1,1,gold);
+          } else {
+            oval(X+a*.5,y,a*.5,a*.6,tint);
+            by(X-a*.08,y,a*1.16,a*.12,tint);
+          }
+          if (row) for(let j=0;j<Math.round(height*.14);j++) {
+            const lx=X+(.14+Math.floor(rnd(3))*.26)*a,ly=y+rnd(height);
+            by(lx,ly,Math.max(1,a*.066),1+rnd(4),rnd(1)>.26 ? gold:moon);
+          }
+          X+=a*(.93+rnd(.62));
+        }
+      }
+      c.globalAlpha=1;
+      // Stone viaduct, hanging lamps, ribbons of water.
+      const span=L*.58;
+      for(let s=-1;s<=1;s+=2) {
+        for(let i=0;i<6;i++) {
+          const X=x+s*(L*.57+i*span),y=L*(.81-.024*i);
+          c.save();c.translate(X,y);c.scale(s,1);
+          by(0,-4,span+1,5,dark);
+          c.beginPath();c.moveTo(0,L-y);c.lineTo(0,0);c.lineTo(span,0);
+          c.lineTo(span,L-y);c.lineTo(span*.93,L-y);
+          c.bezierCurveTo(span*.93,span*.02,span*.07,span*.02,span*.07,L-y);
+          finish(dark);
+          for(let k=0;k<6;k++){
+            const px=span*k/6;
+            by(px,-span*.055,1.2,span*.055,dark);
+            if(k%3===0) by(px,-span*.08,1.5,span*.03,gold);
+          }
+          stroke(0,-span*.05,span,-span*.05,dark,1);
+          if(i===1||i===3) {
+            by(-span*.04,0,span*.125,L-y,fade(0,L-y,moon+"14",moon+"ac"));
+            for(let j=0;j<7;j++) by((rnd(.125)-.04)*span,rnd(14),.8,L-y-12,moon+"59");
+            halo(0,L-y,L*.14,moon,.44);
+          }
+          c.restore();
+        }
+      }
+    }
+    function heavens(W,L,X) {
+      const Y=L*.578, R=Math.min(L*.271,w*.134);
+      const isNight=["tide","rain","moss","park","dawn"].includes(map.style);
+      halo(X,Y,R*3.85,moon,.35);
+      for(let i=0;i<230;i++) {
+        const px=rnd(W), py=rnd(L);
+        if(i%13) by(px,py,.4+rnd(1.35),1,moon+"a8");
+        else glint(px,py,.6+rnd(1.45),gold);
+      }
+      c.save();c.translate(X,Y);
+      // Suspended astronomical clock. Small engraved ticks stay crisp at rest.
+      for(const r of [1.13,1.19,1.57]) oval(0,0,R*r,R*r,null,gold+(r>1.2?"55":"97"),.8);
+      for(let i=0;i<72;i++) {
+        const a=tau*i/72;
+        const r=R*(i%6?1.164:1.077);
+        stroke(cos(a)*r,sin(a)*r,cos(a)*R*1.19,sin(a)*R*1.19,gold+"b0",.95);
+        if(i%9===0) glint(cos(a)*R*1.57,sin(a)*R*1.57,2.05,gold);
+      }
+      halo(0,0,R*1.8,isNight?moon:gold,.62);
+      oval(0,0,R,R,fade(-R,R,"#fffbe3",moon,moon+"63"),"#fff4d5",1.1);
+      if (!isNight) {
+        const r=map.style==="eclipse" ? .96:.83;
+        oval(0,-R*.045,R*r,R*r,fade(-R,R,dark,water));
+        if (map.style!=="eclipse") {
+          oval(0,0,R*.57,R*.57,null,moon+"87",.9);
+          glint(0,0,R*.25,moon);
+        }
+      } else {
+        c.save();c.clip();
+        for(let i=0;i<95;i++) {
+          const x=rnd(2*R)-R,y=rnd(2*R)-R;
+          oval(x,y,rnd(R*.12),rnd(R*.055),mist+"1a");
+        }
+        c.restore();
+      }
+      c.restore();
+      if (map.id==="S_reso") for(let i=0;i<7;i++) {
+        const t=(i+1)*pi/8;
+        oval(X+cos(t)*R*2.4,Y-sin(t)*R*1.44,R*.115,R*.115,"#fff5d0");
+      }
+      if (map.id==="B" || map.style==="ember") {
+        shape([X-R*.2,Y-R,X-R*.35,Y-R*.18,X+R*.22,Y+R*.14,X+R*.09,Y+R,X+R*.14,Y+R*.08,X-R*.43,Y-R*.2],dark);
+      }
+    }
+    function horizon(W,L,X) {
+      const kind=map.style,tree=map.id==="H_reso";
+      const forest=tree || kind==="moss" || kind==="park",dawn=kind==="dawn";
+      const crystal=kind==="ice" || kind==="ember" || kind==="eclipse";
+      if(!forest && !dawn && !crystal) {
+        canopy(W,L,X);
+        if(kind==="prism"){
+          c.save();c.translate(0,L*.51);c.scale(1,-.555);c.globalAlpha=.47;
+          // The other city hangs inverted, barely touching the roofs below it.
+          for(let i=0;i<98;i++){
+            const x=rnd(W),u=L*(.01+rnd(.06)),d=Math.min(1,Math.abs(x-X)/L);
+            const y=L*(1-d*(.15+rnd(.74)));
+            by(x,y,u,L-y,water);
+            shape([x,y,x+u*.5,y-u*1.62,x+u,y],water);
+            for(let j=0;j<4;j++)by(x+u*.44,y+rnd(L-y),u*.19,3,moon);
+          }
+          c.restore();
+        }
+        return;
+      }
+      if(crystal) {
+        // A fracture through the skyline leaves the disc hanging in the gap.
+        for(const s of [-1,1]) {
+          c.save();c.translate(X,L);c.scale(s,1);
+          for(let i=0;i<31;i++){
+            const x=L*.185+rnd(X),d=Math.min(1,x/L),r=L*(.027+rnd(.115));
+            const v=-L*d*(.22+rnd(.67)),top=x+r*(rnd(2.2)-.95);
+            const color=i<17 ? water:dark;
+            shape([x-r,0,top,v,x+r,0],color);
+            shape([top,v,x-r,0,x+r*.56,0],fade(v,0,moon+"83",mist+"29",color));
+            stroke(x-r,0,top,v,moon+"56",.99);
+            if(kind==="ember")stroke(x+.31*r,0,top,v*.73,gold+"8e",.92);
+            if(i%3===0)glint(top,v,L*.008,gold);
+          }
+          for(let i=0;i<16;i++) {
+            const x=L*(.15+rnd(.68)),y=-rnd(L*.86),r=L*(.008+rnd(.026));
+            shape([x-r,y,x,y-r*1.6,x+r,y,x,y+r*.77],water,moon+"9c",.82);
+            stroke(x,y-r*1.6,x,y+r*.75,moon,.85);
+          }
+          c.restore();
+        }
+        return;
+      }
+      for(let j=0;j<2;j++){
+        const ink=j ? dark:water;
+        for(let i=0;i<67;i++){
+          const x=rnd(W),d=Math.min(1.3,Math.abs(x-X)/L);
+          const y=L*(.994-Math.min(.42,.022+d*.36*rnd(j ? .67:1)));
+          const a=L*(.02+rnd(.115));
+          oval(x,L,a*1.56,L-y,ink);
+          if(!forest)continue;
+          for(let k=0;k<7;k++){
+            const u=x+(rnd(2)-1)*a,h=L*(.018+rnd(.065))*(.39+d);
+            by(u,y-h,.86,L-y+h,ink);
+            oval(u,y-h,a*.348,h*.54,ink);
+            if(k%2===0)by(u,y+h*rnd(1),2,2,gold);
+          }
+        }
+      }
+      if(forest) {
+        if(!tree)for(const s of [-1,1]){
+          bough(X+s*Math.min(W*.37,L*.87),L*.981,L*.318,-s);
+        }
+        if(tree) {
+          oval(X,L-.01,L*.244,L*.035,dark);
+          bough(X,L*.998,L*.17,1);
+        }
+      } else {
+        const x=X+L*.178;
+        c.save();c.translate(x,L);c.scale(L,L);
+        shape([-.056,0,-.027,-.324,.027,-.324,.056,0],dark,moon,.005);
+        shape([-.053,0,-.026,-.322,-.008,-.322,-.012,0],mist);
+        by(-.044,-.333,.088,.016,dark);
+        by(-.027,-.385,.054,.055,moon);
+        shape([-.046,-.382,0,-.423,.046,-.382],dark);
+        halo(0,-.36,.126,gold,.79);
+        shape([0,-.36,-.92,-.49,-.92,-.293],gold+"30");
+        for(let i=0;i<12;i++) {
+          const u=rnd(1)-.7,v=-.22-rnd(.36);
+          shape([u-.021,v-.011,u,v,u+.011,v-.018],null,dark,.004);
+        }
+        c.restore();
+      }
+      by(0,L-2,W,2,moon+"92");
+    }
+    function vault(W,L,X) {
+      // Slabs and roots recede towards the central opening.
+      for(const side of [-1,1]){
+        c.save();c.translate(X,0);c.scale(side,1);
+        const D=Math.max(L*1.38,W*.32);
+        for(let row=0;row<3;row++) {
+          let last=L*(.9+row*.45);
+          const edge=Math.min(W*(.33+row*.065),last*1.1);
+          const tint=row===2?"#050f1b":row?dark:water;
+          c.globalAlpha=.58+row*.21;
+          for(let j=0;j<11;j++){
+            const px=edge+L*j*.102, y=L*(.38-.05*j-rnd(.29)), d=L*(.065+rnd(.2));
+            shape([px,-2,px+d,-2,px+d*.8,y,px+.25*d,y+L*.17,px+.19*d,y+.016*L],tint);
+            shape([px,-2,px+.16*d,-2,px+.25*d,y+L*.16,px+.19*d,y],moon+"0e");
+          }
+          const sx=edge+L*.22;
+          c.beginPath();c.moveTo(L*.32,-1);
+          c.bezierCurveTo(sx*.92,L*.08,sx,L*.32,sx*.82,L*.84);
+          c.lineTo(sx*.96,L*.96);c.lineTo(sx*.92,L);
+          c.lineTo(W,L);c.lineTo(W,-8);finish(tint);
+          stroke(sx*.92,L*.43,sx*.83,L*.81,moon+"33",2);
+        }
+        c.globalAlpha=1;
+        for(let j=0;j<12;j++){
+          const px=(.2+rnd(1))*Math.min(D,W*.51), l=L*(.08+rnd(.39))*Math.min(1,px/L);
+          const end=l+L*.035;
+          stroke(px,0,px,l,dark,1.15);
+          if(j%3===0) {
+            halo(px,l,L*.075,gold,.45);
+            oval(px,l,1.85,3.5,gold);
+            by(px-2.6,l-3.5,5.2,1.3,dark);
+            stroke(px,l+4,px,end,gold+"9c",.8);
+          } else for(let k=0;k<l/11;k++){
+            const r=rnd(L*.019);
+            oval(px+(k%2?-r:r),k*11,r*1.5,r*.51,moss+"8a",null,1,k%2?-.6:.6);
+          }
+        }
+        c.restore();
+      }
+      by(0,0,W,L*.58,fade(0,L*.58,"#040c17e0","#040c1700"));
+    }
+    function sky() {
+      const W=w+2*padX, L=h*.31, X=W/2;
+      const ratioFar=fit(far,W,h,ratio);
+      random=mulberry32(map.seed^0x589a);
+      by(0,0,W,h,fade(0,L,dark,water,mist));
+      heavens(W,L,X);
+      for(let i=0;i<4;i++){
+        const m=i%2===1?water:mist;
+        c.globalAlpha=.25;
+        const p=[0,L];
+        for(let j=0;j<=48;j++) p.push(W*j/48,L*(.63+i*.075+rnd(.12)-.15*Math.abs(j/24-1)));
+        shape([...p,W,L],m);
+      }
+      c.globalAlpha=1;
+      horizon(W,L,X);
+      by(0,L*.7,W,L*.3,fade(L*.7,L,mist+"00",moon+"2d"));
+      vault(W,L,X);
+      // Mirror only the far shore. Break it into irregular horizontal ripples.
+      c.save(); c.translate(0,L); c.scale(1,-1);
+      c.drawImage(far,0,0,far.width,Math.floor(L*ratioFar),0,-L,W,L);
+      c.restore();
+      by(0,L,W,h-L,fade(L,h,water+"54",water+"ec",dark,"#040d19"));
+      by(0,L-1,W,1,moon+"63");
+      for(let i=0;i<1200;i++) {
+        const t=rnd(1),y=L+(h-L)*t*t,x=rnd(W);
+        const warm=Math.abs(x-X)<W*(.05+t*.18) && i%4===0;
+        c.globalAlpha=.035+rnd(.34)*(1-t*.68);
+        by(x,y,(1+rnd(15))*(.35+t*2.2),.35+t*.91,warm?gold:i%3?moon:dark);
+      }
+      c.globalAlpha=1;
+      for(const s of [-1,1]) {
+        const a=c.createLinearGradient(X+s*W*.23,0,X+s*W*.5,0);
+        a.addColorStop(0,dark+"00");a.addColorStop(1,"#020816b5");
+        by(X,0,s*W*.5,h,a);
+      }
+      by(0,h*.76,W,h*.24,fade(h*.76,h,"#060c1600","#020713eb"));
+    }
+
+    function fit(layer,width,height,density) {
+      const d=Math.min(density,2800/width,2240/height);
+      layer.width=Math.ceil(width*d);layer.height=Math.ceil(height*d);
+      c=use(layer.getContext("2d"));
+      c.scale(d,d);c.lineJoin="round";c.lineCap="round";
+      return d;
+    }
+    function slab(x,y,b,tint) {
+      const r=b*(.65+rnd(.4)),dy=r*(.52+rnd(.85));
+      shape([x-r,y,x-r*.75,y-dy*.72,x-r*.32,y-dy,x+r*.46,y-dy*.9,x+r,y-dy*.45,x+r*.82,y,x,y+r*.23],dark);
+      shape([x-r,y,x-r*.75,y-dy*.72,x-r*.32,y-dy,x+r*.46,y-dy*.9,x+r*.15,y-dy*.72,x-r*.56,y-dy*.48],tint);
+      shape([x-r*.42,y-dy*.58,x+r*.46,y-dy*.9,x+r,y-dy*.45,x-r*.19,y-dy*.2],water);
+    }
+    function sprout(x,y,size,flame=false) {
+      for (let i=0;i<11;i++) {
+        const a=rnd(2.46)-1.23, h=size*(.32+rnd(.86)), u=h*sin(a), v=h*cos(a);
+        const X=x+u, Y=y-v, b=h*.105;
+        shape([x,y,x+u*.35-b,y-v*.54,X,Y,x+u*.61+b,y-v*.4],i%3?moss+"df":water);
+        stroke(x,y,X,Y,moon+"5b",.46);
+        if((flame || i%5===0) && i%2===0) {
+          const f=flame?gold:moon;
+          halo(X,Y,b*4,f,.32);
+          oval(X,Y,b*.68,b*.93,f);
+        }
+      }
+    }
+    function lamp(x,y,sz,light) {
+      const r=sz*.21;
+      oval(x,y,r*1.88,r*.55,dark+"bb");
+      by(x-r*.36,y-sz,r*.72,sz,dark);
+      by(x-r*.21,y-sz,r*.14,sz,gold+"72");
+      by(x-r,y-sz*.16,r*2,sz*.12,water);
+      by(x-r*.92,y-sz*.88,r*1.84,sz*.21,dark);
+      halo(x,y-sz,r*3.85,light,.58);
+      arch(x,y-sz*.83,r*.67,r*1.96,light,"#ffedca",sz*.018);
+      by(x-r,y-sz*.82,2*r,r*.28,dark);
+      shape([x-r*1.36,y-sz*1.16,x,y-sz*1.38,x+r*1.36,y-sz*1.16],dark,gold+"9c",sz*.023);
+      glint(x,y-sz*1.36,r*.24,gold);
+    }
+    function causeway(l) {
+      const {a,b,r,wood}=l, len=Hollow.length(a,b);
+      c.save();c.translate(a.x,a.y);c.rotate(Math.atan2(b.y-a.y,b.x-a.x));
+      by(0,-r,len,r*2,dark);
+      const step=len/Math.ceil(len/(wood ? .36:.69));
+      for(let i=0;i<len-.01;i+=step) {
+        const top=-r+.03+rnd(.035), bot=r-.03-rnd(.05);
+        const tint=wood?["#604b46","#493b40","#584744"]:["#28424e","#334b59","#2c4854"];
+        shape([i+.016,top,i+step-.014,top-.015,i+step-.01,bot,i+.012,bot],tint[Math.floor(rnd(3))]);
+        by(i+.025,top,.018,bot-top,moon+"51");
+        if(!wood) by(i,rnd(.76)-.42,step,.025,dark+"cc");
+        for(let j=0;j<(wood?4:8);j++) {
+          by(i+rnd(step),top+rnd(bot-top),.016+rnd(.023),wood ? .12+rnd(.38):rnd(.09),j%2?dark+"75":moon+"32");
+        }
+      }
+      for (const sign of [-1,1]){
+        by(0,sign*(r-.15),len,.04,gold+"a4");
+        by(0,sign*(r-.06),len,.026,moon+"a6");
+      }
+      for(let i=.45;i<len;i+=.65) shape([i-.06,0,i,.064,i+.06,0,i,-.064],gold+"c5");
+      c.restore();
+    }
+    function dais(s) {
+      const {x,y,r,kind}=s;
+      c.save();c.translate(x,y);
+      oval(0,0,r,r,water,dark,.082);
+      const rings=kind==="medallion"?3:2;
+      for(let ring=0;ring<rings;ring++) {
+        const outer=r-ring*r*.62/rings,inner=outer-r*.62/rings;
+        const count=Math.round(tau*outer/.88),base=rnd(.17);
+        for(let i=0;i<count;i++) {
+          const a=base+tau*i/count, b=a+tau/count;
+          c.beginPath();c.arc(0,0,outer,a,b);
+          c.arc(0,0,inner,b,a,true);
+          c.closePath();
+          finish(["#233e50","#2b4554","#304c5b","#263e4c","#1f3547"][Math.floor(rnd(5))],dark,.027);
+          const lx=cos(a+.06)*outer,ly=sin(a+.06)*outer;
+          if(i%3===0) shape([lx,ly,lx*.94+.02,ly*.95,lx*.91-.04,ly*.9,lx*.86,ly*.85],null,dark+"a3",.013);
+        }
+      }
+      oval(0,0,r-.035,r-.035,null,moon+"7f",.028);
+      oval(0,0,r-.145,r-.145,null,gold+"a5",.017);
+      for(let j=0;j<r*66;j++) {
+        const a=rnd(tau),b=r*Math.sqrt(random());
+        oval(b*cos(a),b*sin(a),.01+rnd(.036),.012+rnd(.035),j%2?dark+"70":moon+"28");
+      }
+      const m=r*.37, light=kind==="medallion"?gold:moon;
+      oval(0,0,m,m,dark+"aa",light+"88",.024);
+      oval(0,0,m*.87,m*.87,null,light+"88",.014);
+      c.save();
+      const count=kind==="medallion"?12:6;
+      for(let k=0;k<count;k++){
+        c.rotate(tau/count);
+        shape([0,0,m*.107,-m*.29,0,-m*.76,-m*.107,-m*.29],light+"30",light+"92",.012);
+        oval(0,-m*.806,.025,.024,light+"b2");
+        if(kind==="medallion") {
+          stroke(0,-m,0,-r*.77,light+"36",.016);
+          oval(0,-r*.72,.04,.04,light+"9a");
+        }
+      }
+      c.restore();
+      oval(0,0,m*.19,m*.19,dark,light+"c2",.021);
+      c.restore();
+    }
+    function pavement() {
+      c.save();
+      c.scale(unit,rise);
+      // The exposed bases are cut from the same black rock as the outer cave.
+      for (const [dy,tint,plus] of [[.73,"#04101acd",.14],[.51,"#102432",.04],[.24,"#172e3e",.04],[.095,dark,.05]]) {
+        for (const {a,b,r} of map.lanes) stroke(a.x,a.y+dy,b.x,b.y+dy,tint,2*(r+plus));
+        for (const p of map.stones) oval(p.x,p.y+dy,p.r+plus,p.r+plus,tint);
+      }
+      for(const p of map.stones){
+        for(let j=0;j<18;j++){
+          const a=pi*(j+.24)/18,x=cos(a)*p.r,y=sin(a)*p.r;
+          stroke(p.x+x,p.y+y,p.x+x,p.y+y+.5,j%4?dark+"be":moon+"3c",.032);
+        }
+      }
+      for(const l of map.lanes) causeway(l);
+      for(const p of map.stones) dais(p);
+      for(const p of map.stones) oval(p.x,p.y,p.r-.05,p.r-.05,mist+"12");
+      c.restore();
+    }
+    function planting() {
+      // Leave the ends of bridges open. Moss spreads between stone blocks.
+      for(const s of map.stones) {
+        for(let i=0;i<s.r*10;i++) {
+          const a=rnd(tau),d=s.r+rnd(.17);
+          const x=s.x+cos(a)*d,y=s.y+sin(a)*d;
+          if (s.kind==="gate" && Math.abs(cos(a))<.83) continue;
+          const p={x,y};
+          const legal=Hollow.floor(map,p);
+          if(Hollow.length(legal,p)<.155) continue;
+          const sz=unit*(.09+rnd(.28))*(sin(a)>.1 ? .58:1);
+          slab(x*unit,y*rise+sz*.27,sz,moon+"84");
+          if (i%3) sprout(x*unit,y*rise+.15*sz,sz*1.34,i%7===0);
+        }
+      }
+      for (const s of map.stones.filter(p=>p.kind==="well"||p.kind==="landing")) {
+        for (const k of [-1,1]) lamp((s.x+k*(s.r-.23))*unit,(s.y+.38)*rise,unit*.65,gold);
+      }
+      for (const s of [-1,1]) {
+        // A separate island out beyond each bank.
+        const x=s*11.45*unit,y=(-3.25+rnd(2))*rise;
+        oval(x,y,unit*1.4,unit*.26,dark);
+        for(let k=0;k<8;k++){
+          const X=x-unit+rnd(unit*2);
+          slab(X,y,unit*(.28+rnd(.6)),mist);
+          sprout(X,y,unit*(.18+rnd(.7)));
+        }
+        lamp(x,y,unit*1.65,moon);
+      }
+    }
+    // Keep the doorstep and numbered emblem in one place, but let the
+    // threshold belong to its surroundings, or to the waterway beyond it.
+    function moonGate(style,tone) {
+      const leaves=style==="park"?"#efa6ab":style==="dawn"?"#ffd796":moss;
+      const stone=style==="dawn"?"#814337":dark;
+      const rim=style==="rain"?moon:gold;
+      halo(0,-1,2.24,tone,.35);
+      oval(0,-1.12,1.32,1.32,stone,water,.083);
+      oval(0,-1.12,1.14,1.14,mist,rim,.043);
+      oval(0,-1.12,1.05,1.05,fade(-2.22,-.1,water,tone,dark),dark,.089);
+      c.save();c.clip();
+      halo(.27,-1.12,.9,"#fff7bd",.87);
+      oval(.27,-1.12,.31,.31,"#fffcd4");
+      for(const k of [-1,1]){
+        for(let j=0;j<4;j++){
+          const u=k*(.42+.24*j),v=-.69;
+          shape([u-.59,v,u,-1-rnd(.61),u+.6,v],j%2?water+"8b":dark+"85");
+        }
+      }
+      by(-1,-.7,2,.7,water);
+      for(let j=0;j<21;j++){
+        const y=-.7+rnd(.65);
+        stroke(-.61+rnd(.8),y,.23+rnd(.48),y,tone+"91",.016);
+      }
+      c.restore();
+      for(const k of [-1,1]){
+        by(k*1.12-.091,-2.11,.182,2.14,stone);
+        by(k*1.12-.055,-2.11,.036,2.14,rim);
+        by(k*1.12-.17,-.255,.34,.282,water);
+        lamp(k*1.4,.045,.55,tone);
+      }
+      // Ascending path of seven stepping stones across the pool.
+      for(let j=0;j<7;j++) {
+        const d=(j+1)/7;
+        oval(.24*cos(j*.76)*(1-d),-.66+.69*d*d,.043+.66*d,.018+.07*d,water,tone,.024);
+      }
+      by(-1.35,-2.22,2.7,.18,stone);
+      by(-1.34,-2.18,2.68,.046,rim);
+      for(const k of [-1,1]){
+        c.save();c.scale(k,1);
+        c.beginPath();c.moveTo(-.013,-2.84);
+        c.bezierCurveTo(.39,-2.85,1.04,-2.16,1.79,-2.59);
+        c.quadraticCurveTo(1.53,-2.04,-.03,-2.22);finish(stone,rim,.034);
+        for(let j=0;j<8;j++){
+          const d=j/8;
+          stroke(.12+d*1.49,-2.77+sin(d*2.8)*.24,.17+d*1.42,-2.25+.046*sin(d*3.2),mist,.027);
+        }
+        for(let j=0;j<3;j++){
+          const x=.97+j*.233,y=-2.2;
+          const length=.3+rnd(.88);
+          stroke(x,y,x-.048,y+length,water,.037);
+          if(j===1){
+            halo(x-.048,y+length,.43,gold,.52);
+            oval(x-.048,y+length,.09,.127,gold,stone,.017);
+            by(x-.113,y+length+.137,.129,.027,stone);
+          } else for(let m=0;m<length/.11;m++){
+            const s=m%2?-1:1;
+            oval(x+s*.049-.06*m*.13,y+m*.11,.114,.047,leaves,moon+"69",.011,s*.68);
+          }
+        }
+        for(let j=0;j<37;j++) {
+          const x=rnd(1.62),y=-2.84+.3*Math.sin(x*2.18)-rnd(.25);
+          oval(x,y,.12,.049,j%4?leaves:water,moon+"91",.014,rnd(2.25));
+        }
+        c.restore();
+      }
+      glint(0,-2.93,.127,gold);
+    }
+    function mineralGate(style,tone) {
+      const rim=style==="ember"?"#ff945b":style==="eclipse"?"#e66c69":moon;
+      const geometry=style==="prism";
+      halo(0,-1.53,2.31,rim,.34);
+      for(const face of [-1,1]){
+        c.save();c.scale(face,1);
+        for(let i=0;i<3;i++) {
+          const x=.96+i*.109,y=-3.12+i*.698,apex=.74+i*.536;
+          shape([x-.25,.05,x-.47,-1.14,apex,y,x+.44,-.67,x+.31,.071],fade(y,0,rim,mist,dark),dark,.036);
+          shape([x,.08,apex,y,x+.41,-.67,x+.31,.071],dark+"88",rim+"c6",.018);
+          stroke(apex,y,x-.47,-1.14,moon,.025);
+        }
+        c.restore();
+      }
+      shape([-1.03,-.06,-1.17,-1.78,0,-3.36,1.17,-1.78,1.03,-.06,.5,.14,-.5,.14],dark,rim,.06);
+      shape([-.82,-.08,-.89,-1.63,0,-2.89,.89,-1.63,.82,-.08,0,.051],
+        fade(-2.64,0,water,dark,tone),tone,.048);
+      for(const k of [-1,1]){
+        for(let i=0;i<4;i++){
+          const j=i*.095;
+          shape([0,-2.74+3*j,k*(.82-j),-1.6+j,k*(.77-j),-.13-2*j],null,moon+"91",.018);
+        }
+        lamp(k*1.23,.13,.56,rim);
+        if(geometry)oval(0,-1.13,1.35,.335,null,gold,.018,k*.53);
+      }
+      for(let k=0;k<6;k++){
+        const y=.021*k*k-.605;
+        by(-.135*k,y,.27*k,.063,dark+"9a");
+        stroke(-.135*k,y,.135*k,y,tone,.019);
+      }
+      glint(0,-3.16,.206,rim);
+    }
+    function clockGate(tone) {
+      halo(0,-1.1,2.3,tone,.55);
+      by(-1,-1.6,2,1.67,water);
+      by(-.69,-1.75,1.38,1.77,fade(-1.78,0,dark,water,tone));
+      for(let i=0;i<8;i++) {
+        const x=i*.139-.49;
+        stroke(x,0,x,-.63-.44*(1+sin(i*1.1)),gold+"91",.044);
+      }
+      for(const k of [-1,1]) {
+        by(k*.97-.18,-1.78,.36,1.85,dark);
+        stroke(k*.97,0,k*.97,-1.75,gold,.07);
+        for(let j=0;j<3;j++) {
+          const x=k*(1.18+j*.204),v=-.36-.54*j;
+          stroke(x,-2.4,x,v,gold,.021);
+          oval(x,v,.091,.13,mist,gold,.03);
+          glint(x,v,.069,gold);
+        }
+        lamp(k*1.19,.11,.55,tone);
+      }
+      c.save();c.translate(0,-1.9);
+      for(let j=0;j<24;j++) {
+        c.rotate(pi/12);
+        by(-.084,-1.31,.168,.25,water);
+        by(-.08,-1.32,.156,.047,gold);
+      }
+      oval(0,0,1.17,1.17,water,gold,.067);
+      oval(0,0,.986,.986,dark,moon,.018);
+      for(let i=0;i<48;i++) {
+        c.rotate(pi/24);
+        stroke(0,-.98,0,i%4?-.91:-.78,i%4?mist:gold,i%4 ? .021:.045);
+      }
+      for(const a of [rnd(tau),rnd(tau)]) {
+        c.rotate(a);
+        shape([0,-.91,-.057,-.62,0,.33,.057,-.62],gold);
+      }
+      c.restore();
+    }
+    function portal(p,index,door) {
+      const X=p.x*unit,Y=(p.y-.65)*rise;
+      const tone=door.color, locked=door.locked;
+      c.save();c.translate(X,Y);
+      const s=unit*(doors.length>=4 ? .85:1);c.scale(s,s);
+      // A deep reveal, jambs, a fan of individual voussoirs and two side lamps.
+      oval(0,.04,1.26,.245,"#030d1bba");
+      const style=map.id==="A" && !locked ?
+        ["orbit","moss","rain","ice","prism"][door.index] : map.style;
+      if(!locked && ["moss","rain","park","dawn"].includes(style))moonGate(style,tone);
+      else if(!locked && ["ice","prism","ember","eclipse"].includes(style))mineralGate(style,tone);
+      else if(!locked && style==="bell")clockGate(tone);
+      else {
+        if(!locked)halo(0,-1.05,2.34,tone,.39);
+        arch(0,0,1.12,3.18,dark,"#06111f",.066);
+        arch(0,0,.995,3.01,water,mist,.16);
+        arch(0,0,.854,2.86,dark,gold,.028);
+        if (locked) {
+          arch(0,0,.793,2.72,fade(-2.7,0,water,dark),mist,.02);
+          for(let i=-3;i<=3;i++) stroke(i*.21,-2.55+Math.abs(i)*.186,i*.21,0,water,.047);
+          for(const k of [-1,1])stroke(-.78,-1+k*.53,.78,-1-k*.53,gold+"99",.038);
+        } else {
+          arch(0,0,.776,2.74,fade(-2.7,0,dark,tone+"b9",tone),tone,.036);
+          for(let j=0;j<12;j++) {
+            const d=(j+1)/12;
+            by(-d*.72,-.64+d*d*.63,1.44*d,d*.046,"#061b2f80");
+          }
+          for(const k of [-1,1]) {
+            shape([k*.78,0,k*.78,-1.97,k*.44,-1.58,k*.44,-.38],water+"d9");
+            stroke(k*.44,-1.58,k*.44,-.38,tone,.033);
+            stroke(k*.32,-1.29,k*.32,-.46,tone+"99",.02);
+          }
+          halo(0,-.64,1.1,tone,.72);
+        }
+        for(const k of [-1,1]){
+          by(k*.997-.205,-1.93,.41,1.94,dark);
+          by(k*.997-.102,-1.93,.19,1.91,water);
+          by(k*.972-.07,-1.92,.025,1.91,mist);
+          by(k*.997-.255,-1.865,.51,.16,mist);
+          by(k*.997-.27,-1.78,.54,.045,gold);
+          by(k*.997-.25,-.26,.5,.26,water);
+          for(let j=0;j<6;j++){
+            const a=j*pi/12;
+            stroke(k*.89*cos(a),-1.71-.98*sin(a),k*1.12*cos(a),-1.71-1.28*sin(a),dark,.052);
+          }
+          lamp(k*1.18,.08,.61,locked?mist:tone);
+          stroke(k*1.13,-1.78,k*1.13,-1.18,gold+"97",.011);
+          glint(k*1.13,-1.17,.059,gold);
+        }
+        shape([-.09,-2.91,0,-3.38,.09,-2.91,0,-2.61],gold,dark,.022);
+        stroke(0,-2.76,0,-2.23,gold,.015);
+      }
+      oval(0,-1.9,.393,.393,dark,tone,.037);
+      oval(0,-1.9,.32,.32,null,tone+"99",.009);
+      c.translate(0,-1.9);
+      if (locked) {
+        oval(0,-.048,.092,.116,null,gold,.031);by(-.13,-.03,.26,.171,gold);
+      } else if (index===0) {
+        glint(0,0,.171,tone);
+      } else if (index===1) {
+        oval(0,0,.17,.17,tone);oval(.062,-.055,.15,.15,dark);
+      } else if (index===2) {
+        for(let k=-1;k<=1;k++) shape([-.19,k*.1,.03,k*.1-.052,.19,k*.1],null,tone,.035);
+      } else if (index===3) {
+        shape([-.2,.147,0,-.18,.21,.147,-.2,.147],null,tone,.036);
+      } else {
+        for(const k of [-1,1]) oval(k*.096,0,.099,.163,null,tone,.029);
+      }
+      c.restore();
+    }
+    function bough(x,y,size,flip) {
+      c.save();c.translate(x,y);c.scale(size*flip,size);
+      const leaf=map.style==="park"?"#db97ac":moss;
+      function branch(X,Y,a,r,depth) {
+        const u=X+r*cos(a),v=Y+r*sin(a);
+        stroke(X,Y,u,v,dark,r*.164);
+        stroke(X-.014,Y,u-.014,v,mist+"86",r*.034);
+        if(depth){
+          branch(u,v,a-.29-rnd(.38),r*(.7+rnd(.14)),depth-1);
+          branch(u,v,a+.22+rnd(.46),r*(.66+rnd(.17)),depth-1);
+        } else {
+          oval(u,v,.31,.144,dark);
+          for(let k=0;k<22;k++) oval(u+rnd(.58)-.29,v-rnd(.21),.037+rnd(.048),rnd(.057)+.025,k%4?leaf+"a0":moon+"69");
+          if(rnd(1)>.58){
+            const leg=.17+rnd(.61);
+            stroke(u,v,u,v+leg,leaf,.015);
+            glint(u,v+leg,.041,gold);
+          }
+        }
+      }
+      branch(0,0,-1.75,.86,4);
+      for(let i=0;i<5;i++) stroke(0,-.26,rnd(.89)-.36,.028,dark,.061);
+      c.restore();
+    }
+    function landmark(X,Y,scale,k) {
+      c.save();c.translate(X,Y);c.scale(scale,scale);
+      const st=map.style;
+      if(st==="moss" || st==="park" || st==="dawn" || st==="rain" && k<0) {
+        bough(.05,0,1.18,k);
+        if(st==="park"){
+          for(const x of [-.55,.55]) stroke(x,0,x,-1.78,dark,.072);
+          stroke(-.61,-1.8,.61,-1.8,gold,.06);
+          for(const x of [-.27,.27]) stroke(x,-1.8,x+.1,-.39,gold,.016);
+          stroke(-.22,-.39,.43,-.39,gold,.069);
+        }
+      } else if(st==="orbit" || st==="bell" || st==="eclipse") {
+        stroke(0,.05,0,-2.93,dark,.15);
+        for(let j=0;j<3;j++) {
+          oval(0,-1.66,1.11,.38+j*.165,null,gold+"b7",.032,j-1);
+        }
+        if(st==="bell") {
+          shape([-.48,-1.17,-.28,-1.5,-.21,-2.19,0,-2.43,.21,-2.19,.28,-1.5,.48,-1.17],water,gold,.036);
+          oval(0,-1.12,.092,.16,gold);
+        } else {
+          halo(0,-1.66,.98,moon,.58);
+          glint(0,-1.66,.256,moon);
+        }
+      } else if(st==="ice" || st==="prism" || st==="ember") {
+        for(let j=0;j<7;j++){
+          const x=(j-3)*.25,t=-(.66+rnd(1.3)+.46*(3-Math.abs(j-3)));
+          shape([x-.2,0,x-.28,t*.79,x*1.65,t,x+.31,t*.66,x+.16,0],fade(t,0,moon,water,dark),mist,.017);
+          shape([x*1.65,t,x+.31,t*.66,x+.16,0],dark+"72");
+          if(st==="ember")halo(x,t,.66,gold,.5);
+        }
+      } else {
+        // Two signal masts still operating at the submerged landing.
+        for(let i=0;i<2;i++){
+          const x=i ? .7:0,t=i?-1.93:-2.9;
+          by(x-.15,t,.31,-t,dark);by(x-.13,t,.025,-t,mist);
+          by(x-.236,t,.47,.11,water);lamp(x,t,.43,gold);
+          stroke(x,t+.31,x+1,t+.31,dark,.055);
+          stroke(x+.87,t+.31,x+.87,t+.84,gold,.017);
+          halo(x+.87,t+.87,.42,gold,.58);
+          oval(x+.87,t+.87,.065,.113,gold);
+          shape([x+.15,t+.38,x+.63,t+.38,x+.63,t+1.45,x+.34,t+1.27,x+.15,t+1.38],i?mist:"#bf614a");
+        }
+      }
+      c.restore();
+    }
+    function masonry() {
+      random=mulberry32(map.seed^0x93da);
+      ox=unit*13.5;oy=rise*9+unit*4.5;
+      fit(stone,2*ox,oy+rise*9,ratio);
+      c.translate(ox,oy);
+      for(const k of [-1,1]) {
+        const x=k*(doors.length>3?10.66:8.34)*unit,y=-6.25*rise;
+        oval(x,y,unit*1.83,unit*.27,dark);
+        landmark(x,y,unit*1.14,k);
+        for(let j=0;j<8;j++)slab(x+(rnd(2)-1)*unit,y,unit*(.18+rnd(.38)),mist);
+      }
+      pavement();
+      planting();
+      map.gates.forEach((p,i)=>portal(p,i,doors[i]));
+    }
+    function traveler(p,time) {
+      const {x,y}=screen(p);
+      const a=p.stride, stride=sin(a)*p.walk, lift=Math.abs(stride);
+      const face=p.facing, profile=Math.abs(p.dirX), back=p.dirY<-.24;
+      const breeze=sin(time*2.6)*.03+stride*.057;
+      c.save();c.translate(x,y);
+      const size=Math.max(26,unit*1.055);
+      c.scale(face*size,size);c.lineCap="round";
+      oval(0,0,.47,.135,"#020714aa");
+      oval(.49,-.04,.51,.175,"#ffd78425");
+      for(const leg of [-1,1]){
+        const u=leg*(.109+profile*stride*.17);
+        const v=-.09-Math.max(0,leg*stride)*.155;
+        stroke(leg*.104,-.45,u,v,"#180f1e",.14);
+        oval(u+profile*.033,v+.034,.095,.062,"#171524");
+        stroke(u-.035,v-.07,u+.046,v-.07,"#d6a473",.032);
+      }
+      c.translate(0,-.044*lift);
+      const tail=breeze*1.72-.12*p.walk;
+      c.beginPath();c.moveTo(-.05,-.95);
+      c.bezierCurveTo(-.38,-1.05,-.42+tail,-.54,-.82+tail,-.78+tail);
+      c.quadraticCurveTo(-.75+tail,-.63+tail,-.67+tail,-.61+tail);
+      c.lineTo(-.81+tail,-.57+tail);c.quadraticCurveTo(-.58,-.4,-.1,-.86);
+      finish("#e6ab54","#4a2333",.016);
+      const arm=.43+.046*stride;
+      stroke(.152,-.85,arm,-.684,"#542535",.144);
+      oval(arm,-.696,.067,.077,"#ffd49a");
+      c.save();c.translate(arm,-.68);c.rotate(breeze*1.6);
+      oval(0,.099,.068,.103,null,"#f6c880",.022);
+      halo(0,.296,.67,"#ffac42",.64);
+      oval(0,.284,.115,.155,"#fff5ac","#8b4323",.021);
+      by(-.108,.134,.216,.04,"#b67c4c");by(-.103,.396,.206,.034,"#794530");
+      glint(0,.28,.064,"#ffffed");c.restore();
+      const coat=c.createLinearGradient(-.36,-.56,.34,-.2);
+      coat.addColorStop(0,"#6e2438");coat.addColorStop(.46,"#ce4934");coat.addColorStop(1,"#ff9343");
+      c.beginPath();c.moveTo(-.17,-.92);
+      c.quadraticCurveTo(-.28,-.75,-.388+breeze,-.277);
+      c.quadraticCurveTo(0,-.086,.35+breeze,-.284);
+      c.quadraticCurveTo(.229,-.86,.145,-.92);finish(coat,"#321c2a",.035);
+      c.beginPath();c.moveTo(-.34+breeze,-.318);c.quadraticCurveTo(0,-.167,.316+breeze,-.319);finish(null,"#ffce79",.025);
+      shape([0,-.89,-.124,-.246,.083,-.209],"#58233860");
+      glint(0,-.574,.084,"#ffda83");
+      // A hood with a single sewn brass pin. The eyes turn out of view as the traveler walks away.
+      oval(-.018,-1.124,.346,.371,fade(-1.52,-.74,"#ffb956","#df5337","#702438"),"#311b30",.028);
+      if(!back) {
+        const dx=.054+profile*.13;
+        oval(dx,-1.071,.261-profile*.049,.251,"#382237","#ffc26d",.022);
+        for(const side of [-1,1]){
+          if(profile>.83&&side===1)continue;
+          oval(dx+side*.1+profile*.094,-1.075,.025,.056,"#fff1ad");
+        }
+      } else {
+        c.beginPath();c.moveTo(-.023,-1.47);c.quadraticCurveTo(.121,-1.11,-.024,-.81);
+        finish(null,"#7f293b",.02);glint(-.133,-1.172,.054,"#ffe484");
+      }
+      oval(-.244,-1.322,.052,.052,gold,"#753339",.017);
+      c.beginPath();c.moveTo(-.252,-1.31);
+      c.quadraticCurveTo(-.531,-1.38,-.48+breeze,-1.655);
+      c.quadraticCurveTo(-.24,-1.535,-.252,-1.31);finish(moon,"#173548",.014);
+      stroke(-.25,-1.32,-.442+breeze,-1.56,"#fff4d0",.012);
+      oval(0,-.84,.282,.064,"#ffbc59");
+      c.restore();
+    }
+    function whale(t,call,off) {
+      // The great fish follows the last three lights. Body, flukes and flippers
+      // move at different phases; the small lights drift in its wake.
+      const S=Math.min(w/7,h/4.7)*(.62+call*.38);
+      c.save();c.translate(w*(.51+sin(.23*t)*.165)+off,h*(.209+.011*sin(t*.78)));
+      c.scale(S,S);c.rotate(-.06+.035*cos(t*.76));
+      c.globalAlpha=.82+call*.18;
+      halo(0,0,1.91,moon,.45);
+      starWhale(t,dark,water,mist,moon,gold);
+      c.restore();
+    }
+    // A particular object gives the line that the memory gates may recall.
+    function keepsake(t,hunt) {
+      const r=map.relic;
+      if(!r)return;
+      const {x,y}=screen(r);
+      if(x<-unit*2 || x>w+unit*2)return;
+      const lit=hunt.seen.has(map.id), color=lit?moon:"#ffdf8e";
+      const age=t-map.answeredAt,bloom=age>=0 && age<3?Math.sin(age*pi/3):0;
+      const phase=still?0:t;
+      c.save();c.translate(x,y);c.scale(unit,unit);
+      oval(0,.04,.76,.16,"#041122b0",color+"72",.017);
+      halo(0,-.58,1.16+bloom*.35,color,.21+bloom*.55);
+      switch(r.kind) {
+        case "swing": {
+          const sway=bloom*Math.cos(age*5)*.56;
+          for (const side of [-1,1]){
+            stroke(side*.82,0,side*.64,-1.59,dark,.127);
+            stroke(side*.8,0,side*.62,-1.59,color,.022);
+          }
+          stroke(-.77,-1.57,.77,-1.57,gold,.094);
+          const v=-1.57+1.153*Math.cos(sway);
+          for(const k of [-1,1])stroke(k*.32,-1.53,k*.32+sway,v,color,.019);
+          shape([-.41+sway,v,.4+sway,v,.32+sway,v+.11,-.33+sway,v+.11],gold,dark,.03);
+          break;
+        }
+        case "tree": {
+          stroke(0,.03,.03,-1.1,"#573b2e",.135);
+          for(let i=0;i<9;i++){
+            const k=(i-4)/5,v=-1.37+.5*Math.abs(k);
+            stroke(0,-.33,k,v,gold,.031);
+            oval(k,v,.245,.193,i%2?moss:water,moon,.023);
+            const z=(phase*.79+i*.21)%1;
+            stroke(k,v+z*.71,k,v+z*.71+.103,moon,.028);
+          }
+          break;
+        }
+        case "grain":
+        case "fire": {
+          shape([-.67,-.57,.67,-.57,.32,-.18,.22,-.17,.22,-.1,.44,0,-.44,0,-.22,-.1,-.22,-.17,-.32,-.18],water,color,.037);
+          oval(0,-.575,.67,.127,mist,color,.036);
+          if(r.kind==="fire") {
+            halo(0,-.89,1.01,"#ff841e",.74);
+            for(let j=-1;j<=1;j++){
+              const x=j*.237;
+              const top=-1.57+.32*Math.abs(j)+.097*sin(phase*5+j*2);
+              c.beginPath();c.moveTo(x,-.56);
+              c.bezierCurveTo(x-.43,-.65,x-.06,-1.13,x-.07,top);
+              c.quadraticCurveTo(x+.45,-.64,x,-.56);finish(j?"#ff9c43":"#ffdc74");
+            }
+          } else {
+            for(let i=0;i<5;i++){
+              const a=i*2.41;
+              const u=cos(a)*.334,v=-.68-((phase*.2+i*.29)%1)*.53;
+              oval(u,v,.038,.038,null,moon,.02);
+            }
+            oval(0,-1,.14,.14,"#fff3b7",gold,.022);
+          }
+          break;
+        }
+        case "key":
+          c.save();c.translate(0,-.73);c.rotate(-.54+.15*bloom);
+          oval(0,-.38,.255,.255,water,gold,.071);
+          stroke(0,-.11,0,.65,gold,.086);stroke(0,.42,.126,.42,gold,.072);stroke(0,.57,.21,.57,gold,.081);
+          c.restore();break;
+        case "other":
+          arch(0,0,.523,1.69,fade(-1.64,0,moon,water),gold,.062);
+          oval(0,-.908,.22,.257,dark);
+          shape([0,-.9,-.345,-.14,.345,-.14],dark);
+          glint(.09,-.918,.047,gold);
+          break;
+        case "bell":
+          shape([-.6,-.39,-.39,-.61,-.23,-1.26,0,-1.39,.23,-1.26,.39,-.61,.6,-.39],water,gold,.053);
+          stroke(-.36,-.65,.36,-.66,gold,.046);
+          oval(.23*bloom,-.262,.112,.134,gold);break;
+        case "shard":
+        case "ice":
+          for(let j=-1;j<=1;j++){
+            const x=j*.34,v=-1.61+.5*Math.abs(j);
+            shape([x,0,x-.232,-.57,x*1.5,v,x+.22,-.44],fade(v,0,moon,mist,dark),moon,.023);
+            shape([x*1.5,v,x+.22,-.44,x,0],water+"9a");
+          }
+          break;
+        default: {
+          c.save();c.translate(0,-.72);
+          if(r.kind==="helm") {
+            c.rotate(bloom*1.84);
+            for(let i=0;i<8;i++){c.rotate(pi/4);stroke(0,0,0,-.807,gold,.05);}
+            oval(0,0,.606,.606,null,gold,.073);
+          } else if(r.kind==="moon"){
+            oval(0,0,.54,.54,"#ffe7ac");
+            oval(.13,-.072,.43,.43,water);
+            for(let i=0;i<8;i++)glint(cos(i*pi/4)*.703,sin(i*pi/4)*.703,.062,gold);
+          } else {
+            for(let i=0;i<3;i++)oval(0,0,.79,.306,null,color,.022,phase*.27+pi*i/3);
+          }
+          glint(0,0,.205,"#fffac8");
+          c.restore();
+        }
+      }
+      if(!lit||bloom>0){
+        const Y=-1.79+.086*cos(phase*2);
+        glint(0,Y,.116,"#ffe79d");halo(0,Y,.437,gold,.6);
+      }
+      c.restore();
+    }
+    function screen(p) { return {x:camX+p.x*unit,y:camY+p.y*rise}; }
+    function ground(x,y) { return {x:(x-camX)/unit,y:(y-camY)/rise}; }
+    function resize() {
+      w=canvas.clientWidth;h=canvas.clientHeight;
+      if(w<1||h<1)return;
+      unit=Math.min(h*.078,w/([0,11.5,11.5,14.35,17.25,20.6][doors.length]||21),Math.max(w/21,h*.068),106);
+      rise=Math.min(h*.0305,unit*(doors.length>2 ? 1.02:.85));
+      for(const d of doors){
+        const el=d.label;
+        el.hidden=false;
+        el.removeAttribute("data-short");
+        el.firstChild.textContent=d.name;
+      }
+      const cap=doors.length<2?Infinity:unit*Hollow.length(map.gates[0],map.gates[1])-6;
+      const short=doors.some(d=>d.label.offsetWidth>cap);
+      if(short)doors.forEach((d,i)=>{
+        d.label.firstChild.textContent=d.locked?"◇":String(i+1);
+        d.label.setAttribute("data-short","");
+      });
+      for(const d of doors)d.half=d.label.offsetWidth*.5+6;
+      toneBounds=document.getElementById("hollow-tones")?.getBoundingClientRect();
+      padX=unit*1.6;
+      ratio=Math.min(window.devicePixelRatio||1,2,2050/Math.max(w,h));
+      canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+      sky();masonry();
+    }
+    function wake(time) {
+      // Thin horizontal strokes suggest reflected light, not a second moving sky.
+      for(let i=0;i<68;i++){
+        const x=w*((i*.6180339+.13)%1)+sin(time*.79+i)*8;
+        const y=h*(.316+.55*((i*.8654)%1)**2);
+        by(x,y,(1+cos(i*1.93+time*.7))*unit*.23,.8,i%4?moon+"2b":gold+"56");
+      }
+      if(map.style==="rain" && map.id!=="H_reso"){
+        for(let i=0;i<100;i++){
+          const u=w*((i*.71+.132)%1),v=h*((i*.131+time*.893)%1);
+          stroke(u,v,u-1.5,v+8,moon+"4c",.81);
+        }
+      }
+    }
+    function lamps(hunt,t,call){
+      map.wells.forEach((p,i)=>{
+        const spot=screen(p),u=unit;
+        if(spot.x<-2*u||spot.x>w+u*2)return;
+        const tree=hunt.tones[i].tree, found=hunt.found.includes(i), tone=Inlet.colors[tree];
+        const height=found ? .28:1.08+.085*sin(t*1.74+i);
+        c.save();c.translate(spot.x,spot.y);
+        oval(0,0,u*.38,u*.086,dark+"7b");
+        oval(0,0,u*.47,u*.161,null,tone+"ba",1.17);
+        halo(0,-height*u,u*(found ? .56:1.14),tone,found ? .38:.65);
+        for(let j=0;j<6;j++){
+          const a=j*tau/6;
+          oval(cos(a)*u*.221,sin(a)*u*.082-u*.16,u*.173,u*.081,j%2?water:mist,tone,.7,.62*cos(a));
+        }
+        c.translate(0,-height*u);
+        if (!found) {
+          stroke(0,u*.24,0,(height-.18)*u,tone+"bf",1.2);
+          oval(0,0,u*.287,u*.287,dark,tone,1.48);
+          const z=Math.max(14,u*.399)/24;
+          c.scale(z,z);c.translate(-12,-12);
+          c.strokeStyle=tone;c.lineWidth=2.0;c.stroke(symbols[tree]);
+        } else glint(0,0,u*(.106+call*.09),tone);
+        c.restore();
+      });
+    }
+    const symbols=Inlet.glyphs.map(d=>new Path2D(d));
+    function draw(p,hunt,t,near,path,trail,pulse) {
+      if(!w||!h)return;
+      c=use(ctx);
+      c.setTransform(ratio,0,0,ratio,0,0);
+      c.lineJoin="round";c.lineCap="round";c.globalAlpha=1;
+      const follow=clamp01((20-w/unit)/10);
+      camX=w/2-unit*p.x*(.38+follow*.5);
+      camY=h*.515+(map.spawn.y-p.y)*rise*.53;
+      const shift=-p.x*unit*.119;
+      c.drawImage(far,-padX+shift,0,w+2*padX,h);
+      wake(t);
+      if(hunt.found.length===3) whale(t,pulse,shift*.46);
+      c.drawImage(stone,camX-ox,camY-oy,ox*2,oy+rise*9);
+      // These dots trace the real path, including any bends around water.
+      let start=p;
+      for(const stop of path) {
+        const n=Math.max(1,Math.floor(Hollow.length(start,stop)/.43));
+        for(let j=1;j<=n;j++){
+          const d=screen(Hollow.along(start,stop,j/n));
+          oval(d.x,d.y,unit*.039,unit*.024,"#fff6afdc");
+        }
+        start=stop;
+      }
+      for(const dot of trail){
+        const at=screen(dot);
+        c.globalAlpha=clamp01(1-(t-dot.t)/.75);
+        oval(at.x,at.y,unit*(.08+(t-dot.t)*.355),unit*(.029+(t-dot.t)*.098),null,gold,1.28);
+      }
+      c.globalAlpha=1;
+      if(near>=0){
+        const spot=screen(map.gates[near]);
+        const tone=doors[near].color;
+        halo(spot.x,spot.y-unit*.73,unit*1.64,tone,.29);
+        oval(spot.x,spot.y,unit*1.12,unit*.41,null,tone+"b9",1.48);
+      }
+      keepsake(t,hunt);
+      lamps(hunt,t,pulse);
+      traveler(p,t);
+      for(let i=0;i<44;i++){
+        const x=w*((i*.4353)%1)+unit*.38*sin(t*.34+i)+shift*.55;
+        const y=h*(.235+.54*((i*.29853)%1))+.32*unit*cos(t*.698+i);
+        const tint=i%3?gold:moon;
+        c.globalAlpha=.46+.36*sin(t*1.77+i);
+        if(i%4===0)halo(x,y,6,tint,.48);
+        oval(x,y,1.17,1.12,tint);
+      }
+      c.globalAlpha=1;
+      doors.forEach((d,i)=>{
+        const at=screen(map.gates[i]);
+        const selected=i===near;
+        const el=d.label;
+        const edge=d.half, x=Math.min(w-edge,Math.max(edge,at.x));
+        const foot=screen(p), size=Math.max(unit,26);
+        const low=at.y+unit*.165;
+        const inFront=Math.abs(foot.x-x)<edge+size*.49 && foot.y>low-19 && foot.y<low+size*1.81+19;
+        let anchor=selected ? at.y-unit*(doors.length>3?2.31:2.61) : inFront?at.y-unit*1.22:low;
+        // On short landscape screens the three notes live at the top right.
+        // Leave their entire tap area clear, including the invisible padding.
+        if(toneBounds && toneBounds.bottom<h*.5 && x+edge>toneBounds.left)
+          anchor=Math.max(anchor,toneBounds.bottom+25);
+        const transform="translate3d("+x.toFixed(1)+"px,"+anchor.toFixed(1)+"px,0) translate(-50%,-50%)";
+        if(d.transform!==transform)el.style.transform=d.transform=transform;
+        const hidden=Math.abs(at.x-x)>Math.min(edge,unit*.76) || anchor<24 || anchor>h-27;
+        if(el.hidden!==hidden)el.hidden=hidden;
+      });
+    }
+    function hit(x,y) {
+      if(map.relic) {
+        const r=screen(map.relic);
+        if(Math.abs(x-r.x)<Math.max(22,unit*.93) && y>r.y-2.03*unit && y<r.y+.27*unit)
+          return {kind:"relic"};
+      }
+      const threshold=Math.max(22,unit);
+      for(let i=0;i<map.gates.length;i++) {
+        const s=screen(map.gates[i]);
+        if(Math.abs(x-s.x)<threshold && y>s.y-3.22*unit && y<s.y+.36*unit)return {kind:"gate",i};
+      }
+      for(let i=0;i<map.wells.length;i++) {
+        const s=screen(map.wells[i]);
+        if(Math.abs(x-s.x)<Math.max(.71*unit,22) && y>s.y-1.68*unit && y<s.y+.27*unit)return {kind:"well",i};
+      }
+      const p=ground(x,y), end=Hollow.floor(map,p);
+      return Hollow.length(p,end)<.45 ? {kind:"floor",end} : null;
+    }
+    function release(){far.width=far.height=stone.width=stone.height=1;}
+    return {resize,draw,hit,release};
+  }
+  const DepthWalk = (() => {
+    const dialog=$("hollow"), guide=$("soundings"), canvas=$("hollow-lake");
+    const gate=$("gate-depth"), resume=$("walk-open"), take=$("hollow-take");
+    const pad=$("hollow-pad"), stick=pad?.querySelector("i"), labels=$("hollow-doors");
+    if (!dialog?.showModal || !guide?.showModal || !gate || !resume || !canvas?.getContext ||
+        !stick || !take || !labels || !window.Path2D) return null;
+    let ctx;
+    try { ctx=canvas.getContext("2d",{alpha:false}); } catch { return null; }
+    if(!ctx)return null;
+    const keys=new Set(), arrows=["arrowleft","arrowright","arrowup","arrowdown","w","a","s","d"];
+    const hue=["#ffe399","#92f8e4","#ffb9ae","#cac6ff","#b5e2ff"];
+    const heading=$("hollow-place"), line=$("hollow-line"), hint=$("hollow-hint");
+    let hunt,room,view,player,doors=[],near=-1,stops=[],trail=[],target=null;
+    let raf=0,last=0,active=0,clock=0,call=-8,notice="",until=0,committed=false;
+    let pointer=null,dx=0,dy=0,tap=null,framesDue=false;
+    const still=()=>REDUCED || Preferences.readingComfort;
+    const open=()=>dialog.open && !guide.open && !document.hidden;
+    const label=(el,t)=>{ if(el.textContent!==t)el.textContent=t; };
+    function sound() {
+      const available=!!(window.AudioContext||window.webkitAudioContext);
+      const b=$("hollow-sound");
+      b.disabled=!available || Audio.volume===0;
+      b.textContent=tr(!available?"♪ 音なし":Audio.volume===0?"♪ 音量0":
+        Music.needsResume()?"♪ 再開":Audio.playing?"♪ 音あり":"♪ 消音");
+      b.setAttribute("aria-pressed",String(available && Audio.playing && Audio.volume>0));
+    }
+    function speak(text,duration=2.6) {
+      notice=text;until=clock+duration;
+      describe();
+    }
+    function describe() {
+      if(!room)return;
+      const d=doors[near], walking=target!==null, echo=room.echo;
+      const tag=walking && target.title;
+      const guidance=tr(room.id==="zero"?"門を押すか、円を倒して歩く":"門へ歩くか、道案内から行き先を選ぶ");
+      const memory=room.atRelic && tr(ECHO_BANK[room.id]);
+      const primary=walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || tr(room.cue);
+      const secondary=walking?tr("歩くのをやめるには「止まる」") :
+        d?.sub || (d ? tr(d.locked?"まだ通れない":"ここから先へ進む") :
+        echo ? tr("ここまでに、何を見た？") :
+        memory ? tr("道案内に、この場所の記憶を残した") :
+        room.relic && !hunt.seen.has(room.id) ? tr("金色の星をたどると、記憶が残る") : guidance);
+      line.lang=(!walking&&d?.lang)||document.documentElement.lang;
+      hint.lang=(!walking&&d?.subLang)||document.documentElement.lang;
+      label(line,primary);
+      label(hint,notice && !d && !walking ? notice:secondary);
+      line.classList.toggle("is-close",!!d && !walking);
+      take.hidden=!walking && (!d || d.locked);
+      take.disabled=committed || (!walking && !!d?.button.disabled);
+      label(take,tr(walking?"止まる":echo?(d?.skip?"先へ":"答える"):"門を通る"));
+      for(let i=0;i<doors.length;i++){
+        const current=String(!walking && i===near);
+        if(doors[i].label.getAttribute("aria-current")!==current)
+          doors[i].label.setAttribute("aria-current",current);
+      }
+    }
+    function toneTitle(i) { return tr(Inlet.names[hunt.tones[i].tree]); }
+    function tune() {
+      const box=$("hollow-tones");
+      const filled=hunt.found.length===3;
+      const count=tr("水底の音　{n} / 3",{n:hunt.found.length});
+      label($("hollow-score"),filled?tr("鯨を呼ぶ"):count);
+      for(let i=0;i<3;i++){
+        const tree=hunt.tones[i].tree;
+        const found=hunt.found.includes(i);
+        const n=box.children[i];
+        if (n.dataset.tree!==String(tree)) {
+          n.dataset.tree=String(tree);
+          n.innerHTML='<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+Inlet.glyphs[tree]+'"/></svg>';
+        }
+        n.toggleAttribute("data-found",found);
+        n.style.setProperty("--beam",Inlet.colors[tree]);
+        n.setAttribute("aria-label",count+"　"+toneTitle(i)+"　"+tr(filled?"鯨を呼ぶ":found?"もう一度鳴らす":"音を探しに行く"));
+      }
+    }
+    function play(sequence) {
+      const notes=sequence.map(i=>hunt.tones[i]);
+      Audio.soundLake(hunt.hz,Inlet.phrase(notes));
+    }
+    function callWhale(first) {
+      if(first)state.whale={hz:hunt.hz,stones:hunt.found.map(i=>hunt.tones[i])};
+      call=clock;play(hunt.found);
+      speak(tr(first?"三音がそろった。街の上を、鯨が渡る。":"鯨が、水の上で耳を澄ます。"),4.4);
+      wake();
+    }
+    function collect(i) {
+      hunt.found.push(i);
+      tune();
+      if(hunt.found.length===3)callWhale(true);
+      else {
+        play([i]);
+        speak(toneTitle(i)+"　·　"+tr("あと{n}音で鯨が目を覚ます",{n:3-hunt.found.length}));
+      }
+    }
+    function tone(i) {
+      if(committed)return;
+      if(hunt.found.includes(i)){
+        stop();
+        if(hunt.found.length===3)callWhale(false);
+        else {play([i]);speak(toneTitle(i));}
+      } else walkTo({kind:"well",i});
+    }
+    // No shortcut into the story graph: the same rendered, unlocked button
+    // commits the same choice, including shuffled routes, memories and locks.
+    function commit() {
+      const d=doors[near],button=d?.button;
+      if (!open()||committed||!d||d.locked||button.disabled||stops.length ||
+          !choicesEl.contains(button)||room.step!==state.steps||choicesEl.querySelector(".chosen"))return;
+      committed=true;
+      releaseInput();
+      take.disabled=true;
+      Audio.stopLake();
+      button.click();
+    }
+    function marker(button,i,labelsForPlace) {
+      const lead=button.querySelector(".lead"),sub=button.querySelector(".sub");
+      const locked=button.classList.contains("locked"), ghost=button.classList.contains("ghost");
+      const index=Number(button.getAttribute("data-portal"));
+      const short=ghost?"封印":button.classList.contains("echo-skip")?"先へ":room.echo?"記憶 {n}":
+        labelsForPlace[index] || "振り向く";
+      const name=tr(short,{n:i+1});
+      const label=document.createElement("button"),title=document.createElement("span");
+      label.type="button"; title.textContent=name;
+      label.appendChild(title);
+      label.setAttribute("aria-label",name+"　"+lead.textContent);
+      label.toggleAttribute("data-locked",locked);
+      const color=locked?"#acaebb":hue[i%hue.length];
+      label.style.setProperty("--beam",color);
+      label.addEventListener("click",()=>walkTo({kind:"gate",i}));
+      labels.appendChild(label);
+      return {button,label,locked,color,name,index,lead:lead.textContent,sub:sub?.textContent||"",
+        skip:button.classList.contains("echo-skip"),languageNote:button.querySelector(".hz-language-tag")?.textContent,
+        lang:lead.lang,subLang:sub?.lang};
+    }
+    function presentGuide() {
+      if (!open()||committed)return;
+      stop();
+      sleepFrame();
+      const here=$("soundings-memory"),find=$("soundings-find");
+      here.hidden=!room.relic;
+      if(room.relic){
+        const seen=hunt.seen.has(room.id);
+        find.textContent=tr(seen?"記憶をたどる":room.relic.action);
+        here.querySelector("p").hidden=seen;
+        find.onclick=()=>{dismissGuide();walkTo({kind:"relic"});};
+      }
+      const journal=$("soundings-journal"), entries=journal.querySelector("ol");
+      journal.hidden=hunt.seen.size===0;
+      journal.open=false;
+      journal.querySelector("summary").textContent=tr("旅の記憶　{n}",{n:hunt.seen.size});
+      entries.replaceChildren();
+      for(const id of Array.from(hunt.seen).reverse()){
+        const li=document.createElement("li"),name=document.createElement("b");
+        name.textContent=tr(Hollow.places[id][1]);
+        li.append(name,tr(ECHO_BANK[id]));
+        entries.appendChild(li);
+      }
+      const list=$("soundings-doors");
+      list.replaceChildren();
+      for(const [i,d] of doors.entries()){
+        const opt=document.createElement("button"),n=document.createElement("b"),body=document.createElement("span");
+        opt.type="button";opt.style.setProperty("--beam",d.color);
+        n.textContent=d.locked?"◇":String(i+1);
+        body.textContent=d.lead;if(d.lang)body.lang=d.lang;
+        if(d.sub){
+          const small=document.createElement("small");
+          small.textContent=d.sub;if(d.subLang)small.lang=d.subLang;
+          body.appendChild(small);
+        }
+        if(d.languageNote){
+          const note=document.createElement("small");
+          note.textContent=d.languageNote;note.lang="en";body.appendChild(note);
+        }
+        opt.append(n,body);
+        opt.onclick=()=>{ dismissGuide();walkTo({kind:"gate",i}); };
+        list.appendChild(opt);
+      }
+      const notes=$("soundings-tones");
+      notes.replaceChildren();
+      for(let i=0;i<3;i++){
+        const b=document.createElement("button");
+        b.type="button";
+        b.style.setProperty("--beam",Inlet.colors[hunt.tones[i].tree]);
+        b.textContent=(hunt.found.includes(i)?"◆ ":"◇ ")+toneTitle(i);
+        b.onclick=()=>{dismissGuide();tone(i);};
+        notes.appendChild(b);
+      }
+      const chart=$("soundings-chart");
+      let pick;
+      try {pick=chartHollow(chart,room,doors,hunt,player);} catch {pick=null;}
+      chart.hidden=!pick;
+      label($("soundings-help"),tr(pick ?
+        "赤い点が現在地。地図を押すか、行き先を選ぶと、その手前まで歩きます。" :
+        "行き先を選ぶと、その手前まで歩きます。"));
+      chart.onclick=e=>{
+        if(!pick || !guide.open)return;
+        const r=chart.getBoundingClientRect();
+        const hit=pick((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
+        if(hit){dismissGuide();walkTo(hit);}
+      };
+      guide.showModal();guide.scrollTop=0;
+      $("soundings-close").focus({preventScroll:true});
+    }
+    function dismissGuide(){
+      if(guide.open)guide.close();
+      $("soundings-chart").onclick=null;
+      $("hollow-guide").focus({preventScroll:true});wake();
+    }
+    function releaseInput(){
+      keys.clear();tap=null;
+      if(pointer!==null && pad.hasPointerCapture(pointer)) pad.releasePointerCapture(pointer);
+      pointer=null;
+      dx=dy=0;
+      stick.style.transform="";
+    }
+    function stop(){
+      stops=[];target=null;releaseInput();
+      if(player)player.walk=0;
+      describe();wake();
+    }
+    function place(){
+      const close=!!room.relic && Hollow.length(player,room.relic)<1.34;
+      if (close!==!!room.atRelic) {
+        room.atRelic=close;
+        if(close) {
+          notice="";
+          room.answeredAt=clock;
+          if(!hunt.seen.has(room.id)) play([1,0]);
+          hunt.seen.add(room.id);
+        }
+        describe();
+      }
+      const next=room.gates.findIndex(p=>Hollow.length(player,p)<1.43);
+      if (near!==next) { near=next;notice="";describe(); }
+      room.wells.forEach((p,i)=>{
+        if (!hunt.found.includes(i) && Hollow.length(player,p)<(i===0 ? .96:1.67)) collect(i);
+      });
+    }
+    function advance(x,y) {
+      const old=Hollow.point(player.x,player.y);
+      const step=Hollow.move(room,old,x,y);
+      const distance=Hollow.length(old,step);
+      if(distance<.0001)return false;
+      player.x=step.x;player.y=step.y;
+      player.dirX=(step.x-old.x)/distance;
+      player.dirY=(step.y-old.y)/distance;
+      if(Math.abs(player.dirX)>.12)player.facing=player.dirX>0?1:-1;
+      const prev=Math.floor(player.stride/Math.PI);
+      player.stride+=distance*4.6;
+      if(!still() && prev!==Math.floor(player.stride/Math.PI))trail.push({...old,t:clock});
+      place();
+      return true;
+    }
+    function finishWalk() {
+      const arrived=target;
+      target=null;stops=[];player.walk=0;
+      describe();
+      if(arrived?.kind==="gate" && near===arrived.i) {
+        player.dirY=-1;player.dirX=0;
+        if(landFocus && !doors[near].locked && !doors[near].button.disabled)
+          take.focus({preventScroll:true});
+      }
+    }
+    function follow(distance) {
+      while(stops.length && distance>0) {
+        const v=stops[0],len=Hollow.length(player,v);
+        if(len<.005) {stops.shift();continue;}
+        const step=Math.min(.09,distance,len);
+        if(!advance((v.x-player.x)*step/len,(v.y-player.y)*step/len)) {
+          finishWalk();return;
+        }
+        distance-=step;
+      }
+      if(!stops.length)finishWalk();
+    }
+    function walkTo(hit){
+      if(!open()||!view||committed||!hit)return;
+      releaseInput();notice="";
+      const gate=hit.kind==="gate",well=hit.kind==="well",relic=hit.kind==="relic";
+      const r=room.relic;
+      // Stand just beside the object so the traveller does not hide it.
+      const end=gate?room.gates[hit.i]:well?room.wells[hit.i]:
+        relic && r?Hollow.point(r.x-Math.sign(r.x)*1.04,r.y+.29):hit.end;
+      if(!end)return;
+      stops=Hollow.route(room,player,end);
+      target={...hit,title:gate?doors[hit.i].name:well?toneTitle(hit.i):relic?tr(r.action):""};
+      if(!stops.length)finishWalk();
+      else if(still())follow(70);
+      else describe();
+      if(still()){sleepFrame();draw();}
+      else wake();
+    }
+    function input() {
+      const axis=(a,b)=>Number(keys.has(a)||keys.has(b));
+      const x=dx+axis("arrowright","d")-axis("arrowleft","a");
+      const y=dy+axis("arrowdown","s")-axis("arrowup","w");
+      const len=Math.max(1,Math.hypot(x,y));
+      return [x/len,y/len];
+    }
+    function draw(){
+      if(!view||!open())return;
+      const calm=still();
+      const swell=hunt.found.length===3 ? (calm ? .65:clamp01(1-(clock-call)*.159)):0;
+      view.draw(player,hunt,calm?0:clock,near,stops,trail,swell);
+      framesDue=false;
+    }
+    function sleepFrame(){
+      if(raf)cancelAnimationFrame(raf);
+      raf=0;last=0;
+    }
+    function wake() {
+      active=clock+7;
+      framesDue=true;
+      if(!raf && open() && view)raf=requestAnimationFrame(tick);
+    }
+    function tick(t) {
+      raf=0;
+      if(!open()||!view) { last=0;return; }
+      const [x,y]=input();
+      const moving=!!(x||y||target);
+      if (!moving && !framesDue && t-last<55) { raf=requestAnimationFrame(tick);return; }
+      const dt=last ? Math.min(.19,Math.max(0,(t-last)*.001)):.016;
+      last=t;clock+=dt;
+      player.walk=moving && !still()?1:0;
+      if(!committed){
+        if(x||y){
+          let rest=5.35*dt;
+          while(rest>0){
+            const s=Math.min(.12,rest);
+            if(!advance(s*x,s*y))break;
+            rest-=s;
+          }
+        } else if(target)follow(5.9*dt);
+      }
+      trail=trail.filter(f=>clock-f.t<.75);
+      if(notice && clock>until) {notice="";describe();}
+      if(moving)active=clock+4.5;
+      draw();
+      // Finding the last note can already have requested the next frame.
+      if (!raf) {
+        if(x||y||target||(!still() && clock<active))raf=requestAnimationFrame(tick);
+        else last=0;
+      }
+    }
+    function moveStick(e) {
+      if(pointer!==e.pointerId)return;
+      const b=pad.getBoundingClientRect(),r=b.width*.338;
+      const x=(e.clientX-b.left-b.width*.5)/r,y=(e.clientY-b.top-b.height*.5)/r;
+      const len=Math.max(1,Math.hypot(x,y));
+      dx=x/len;dy=y/len;
+      if(Math.hypot(dx,dy)<.14)dx=dy=0;
+      stick.style.transform="translate("+dx*r+"px,"+dy*r+"px)";
+      wake();
+    }
+    pad.addEventListener("pointerdown",e=>{
+      if(pointer!==null||e.button!==0||committed)return;
+      e.preventDefault();stop();
+      pointer=e.pointerId;pad.setPointerCapture(pointer);moveStick(e);
+    });
+    pad.addEventListener("pointermove",moveStick);
+    for(const what of ["pointerup","pointercancel","lostpointercapture"])
+      pad.addEventListener(what,e=>{if(pointer===e.pointerId)stop();});
+    canvas.addEventListener("pointerdown",e=>{
+      if(e.button===0 && e.isPrimary)tap={x:e.clientX,y:e.clientY,id:e.pointerId};
+    });
+    canvas.addEventListener("pointercancel",()=>{tap=null;});
+    canvas.addEventListener("pointerup",e=>{
+      const a=tap;tap=null;
+      if(!a||a.id!==e.pointerId||Math.hypot(e.clientX-a.x,e.clientY-a.y)>14||!view)return;
+      const b=canvas.getBoundingClientRect(), hit=view.hit(e.clientX-b.left,e.clientY-b.top);
+      if(hit?.kind==="well")tone(hit.i);
+      else if(hit)walkTo(hit);
+      else if(target)stop();
+    });
+    dialog.addEventListener("keydown",e=>{
+      if(!open() || e.altKey||e.metaKey||e.ctrlKey||committed)return;
+      const k=e.key.toLowerCase();
+      if(arrows.includes(k)) {
+        e.preventDefault();
+        if(e.repeat)return;
+        if(target)stop();
+        keys.add(k);notice="";describe();wake();
+      } else if((k==="enter"||k===" ") && e.repeat) e.preventDefault();
+      else if(!e.repeat) {
+        if (/^[1-5]$/.test(k))walkTo({kind:"gate",i:Number(k)-1});
+        else if(k==="m")presentGuide();
+        else if(k==="e"||((k==="enter"||k===" ") && e.target.tagName!=="BUTTON")){
+          e.preventDefault();
+          if(target)stop();else if(near>=0)commit();else presentGuide();
+        }
+      }
+    });
+    dialog.addEventListener("keyup",e=>{
+      if(keys.delete(e.key.toLowerCase()))wake();
+    });
+    function resize(){
+      if(!dialog.open || !view)return;
+      try { view.resize();draw();wake(); }
+      catch { finish(false,true); }
+    }
+    function build() {
+      const buttons=Array.from(choicesEl.querySelectorAll(".hz-choice"));
+      if(!buttons.length || !state.id || !Hollow.places[state.id] || !Preferences.walk)return;
+      const echo=buttons[0].classList.contains("echo");
+      if (!hunt || hunt.cycle!==state.cycle || hunt.run!==state.visits) {
+        room=null;
+        const stones=Inlet.bridge(state.inlet||Inlet.empty(),state.forest).stones;
+        hunt={cycle:state.cycle,run:state.visits,tones:stones,found:[],seen:new Set(),hz:state.garden?.hz||528};
+        call=-8;
+      }
+      const same=room && room.step===state.steps && room.id===state.id;
+      const resumeHere=same && echo===room.echo;
+      const answered=same && room.echo && !echo;
+      sleepFrame();releaseInput();
+      view?.release();view=null;
+      committed=false;near=-1;stops=[];target=null;trail=[];notice="";
+      if(!resumeHere) {
+        room=Hollow.plan(state.id,buttons.length,state.visits[state.id]);
+        room.step=state.steps;room.echo=echo;
+        player={x:room.spawn.x,y:room.spawn.y,dirX:0,dirY:-1,facing:1,walk:0,stride:0};
+        if(echo){room.relic=null;room.cue="鏡の門　·　どれを見た？";}
+        if(answered) {
+          const last=sceneEl.lastElementChild;
+          if(last && (last.classList.contains("danger") || last.classList.contains("cold")) &&
+              !last.classList.contains("hz-onboard-echo")) room.reply=last.textContent;
+        }
+        if(state.id==="reborn" && state.waiting?.asked)room.reply=sceneEl.querySelector(".hz-line")?.textContent;
+        if(state.id==="zero" && state.garden)room.reply=tr("庭の音が、水の下までついてきた。");
+      }
+      labels.replaceChildren();
+      doors=buttons.map((button,i)=>marker(button,i,room.labels));
+      const branch=state.id.split("_")[0];
+      const stage=state.id.startsWith("det_")?"別の筋":state.id==="below"?"深度∞":
+        state.id==="Omega"?"深度Ω":branch.length===1?"深度 {id}":"零章";
+      label($("hollow-chapter"),tr(stage,{id:branch}));
+      label(heading,tr(room.name));
+      dialog.dataset.room=state.id;
+      dialog.dataset.count=String(doors.length);
+      dialog.dataset.stage=echo?"memory":"story";
+      dialog.dataset.style=room.style;
+      labels.setAttribute("aria-label",tr("水辺の門"));
+      document.body.classList.add("in-hollow");
+      Mandala.comfort(true);
+      if(!dialog.open) dialog.showModal();
+      heading.focus({preventScroll:true});
+      sound();tune();
+      view=paintHollow(canvas,ctx,room,doors,still());
+      place();describe();resize();
+    }
+    function arrive(){
+      // A missing drawing surface must not consume a second step of the story.
+      try { build(); } catch { finish(false,true); }
+    }
+    function finish(ending=false,failed=false) {
+      Preferences.walk=null;
+      sleepFrame();releaseInput();Audio.stopLake();
+      if(guide.open)guide.close();
+      if(dialog.open)dialog.close();
+      document.body.classList.remove("in-hollow");
+      Mandala.comfort(Preferences.readingComfort);
+      view?.release();view=null;canvas.width=canvas.height=1;
+      const chart=$("soundings-chart");
+      chart.onclick=null;
+      if(!chart.hidden)chart.width=chart.width;
+      $("soundings-journal").querySelector("ol").replaceChildren();
+      $("soundings-doors").replaceChildren();
+      if(ending || failed) {
+        room=null;hunt=null;doors=[];labels.replaceChildren();
+      }
+      if(failed){
+        Preferences.canWalk=false;resume.hidden=true;
+      }
+      if(!ending && !failed) {
+        sceneEl.scrollTop=0;syncReadingControl();
+        resume.focus({preventScroll:true});
+      }
+    }
+    const api={arrive,finish,sound};
+    function begin(){Preferences.walk=api;}
+    function enable(){
+      Preferences.canWalk=true;
+      gate.disabled=false;gate.hidden=false;resume.hidden=false;
+    }
+    gate.onclick=()=>{if(!entered && !gate.disabled){begin();enter();}};
+    resume.onclick=()=>{
+      if(!entered || !state.id || !Preferences.canWalk ||
+          document.body.matches(".omega,.surfaced") || choicesEl.querySelector(".chosen"))return;
+      begin();
+      if(readingFinish)readingFinish();
+      else if(sceneEl.getAttribute("aria-busy")==="false")arrive();
+    };
+    $("hollow-read").onclick=()=>{if(!committed)finish();};
+    $("hollow-sound").onclick=()=>{Music.cycle();sound();};
+    $("hollow-guide").onclick=presentGuide;
+    $("soundings-close").onclick=dismissGuide;
+    take.onclick=()=>target?stop():commit();
+    guide.addEventListener("cancel",e=>{e.preventDefault();dismissGuide();});
+    guide.addEventListener("keydown",e=>{
+      if(e.key.toLowerCase()==="m" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
+        e.preventDefault();dismissGuide();
+      }
+    });
+    dialog.addEventListener("cancel",e=>{
+      e.preventDefault();
+      if(!committed){if(target)stop();else finish();}
+    });
+    for(let i=0;i<3;i++){
+      const b=document.createElement("button");
+      b.type="button";b.onclick=()=>tone(i);
+      $("hollow-tones").appendChild(b);
+    }
+    const unlock=new MutationObserver(()=>{ if(open()&&!committed)describe(); });
+    unlock.observe(choicesEl,{subtree:true,attributes:true,attributeFilter:["disabled"]});
+    window.addEventListener("resize",resize);
+    function pause() {
+      if(!dialog.open)return;
+      stop();sleepFrame();
+    }
+    window.addEventListener("blur",pause);
+    window.addEventListener("pagehide",pause);
+    document.addEventListener("visibilitychange",()=>{
+      if(document.hidden)pause();
+      else if(dialog.open){Mandala.comfort(true);sound();resize();}
+    });
+    window.addEventListener("pageshow",()=>{if(dialog.open){sound();resize();}});
+    return {enable,begin};
+  })();
+
   function setupReadingSettings() {
     const dialog = $("settings-dialog");
     const size = $("settings-size"), reading = $("settings-reading");
@@ -5889,13 +7980,14 @@
       reading.value = REDUCED || Preferences.fullText ? "full" : "reveal";
       reading.disabled = !!REDUCED;
       comfort.checked = Preferences.readingComfort;
-      sound.checked = entered ? Audio.playing : Preferences.sound;
+      sound.disabled = volume.disabled = Audio.available === false;
+      sound.checked = !sound.disabled && (entered ? Audio.playing : Preferences.sound);
       circuitToggle.checked = Audio.circuitEnabled;
       circuitToggle.disabled = Audio.tier === "static";
       const percent = Math.round(Audio.volume * 100);
       volume.value = String(percent);
       volume.setAttribute("aria-valuetext", percent + "%");
-      $("settings-volume-value").textContent = percent + "%";
+      $("settings-volume-value").textContent = volume.disabled ? tr("音声なし") : percent + "%";
     };
     [$("settings-gate"), $("settings-open")].forEach((button) => {
       button.disabled = false;
@@ -6052,7 +8144,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e79", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e80", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -6071,7 +8163,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e79", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e80", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -6135,7 +8227,7 @@
   function clearRun() {
     state.garden = null; state.fromGarden = null;
     state.forest = null; state.fromForest = null;
-    state.inlet = null; state.fromInlet = null;
+    state.inlet = null; state.fromInlet = null; state.whale = null;
     state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.waiting = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
     Audio.setAxis(null);     // E21: 全消去/再起動で音の軸色も従来の地へ戻す
     lastPhase = "surface";   // A4: restart/forget でも跨ぎ検知を初期化（再降下で最初の跨ぎが効く）
@@ -6182,7 +8274,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e79", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e80", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
@@ -6226,6 +8318,7 @@
     // 「沈む」の実タップ＝同一document の手勢。この中で enter()→Audio.start()→resume() が走る
     // ＝モバイルで AudioContext を堅牢に解禁できる（cross-document iframe・全画面オーバーレイは廃止）。
     gb.addEventListener("click", enter);
+    DepthWalk?.enable();
     const walk = $("gate-garden");
     if (walk && Passage) {
       walk.addEventListener("click", () => Passage.open());
