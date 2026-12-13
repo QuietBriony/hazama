@@ -1386,6 +1386,12 @@
     if (state.rank > state.legacy.maxRank) state.legacy.maxRank = state.rank; // 到達深度を持ち越す
     node = maybeForeignDrift(id, node);   // E8: 深い降下中にも稀に別の観測の痕跡が漂着（below 以外）
     node = waitingScene(id, node, arrival);
+    // 庭から来た一回だけ。別の零章に移ると音を手放す。spiral には書かない。
+    if (id === "zero") {
+      state.garden = state.fromGarden || null;
+      state.fromGarden = null;
+      if (state.garden) node = { ...node, lines: [{ who: "body", t: state.garden.echo }, ...node.lines] };
+    }
     if (typeof node.observer === "number" && node.observer > 0) state.observer = Math.max(state.observer, node.observer);
     applyAtmosphere(node);
     Spiral.save();   // 状態確定後に spiral 層を書く＝どこで閉じても周回/認識/痕跡は残る
@@ -2069,12 +2075,22 @@
       choicesEl.appendChild(btn);
       return btn;
     };
-    mk("descend", "縁から、もう一度沈む", nextNightHint(), descendAgain);
+    const dive = mk("descend", "縁から、もう一度沈む", nextNightHint(), descendAgain);
     mk("retreat", "すべて忘れる",
       "周回・認識・痕跡を消す。次は、初めてになる", forgetAll, true);
     // 縁カード: 結末サマリを画像で外へ（share か PNG 保存）。物語の選択ではないので chip として小さく。
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;justify-content:center;padding:2px 0 4px;";
+    row.style.cssText = "display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:2px 0 4px;";
+    const surface = document.createElement("button");
+    surface.type = "button"; surface.className = "hz-chip path-return"; surface.disabled = true;
+    surface.setAttribute("aria-haspopup", "dialog");
+    surface.setAttribute("aria-controls", "passage");
+    surface.textContent = tr("庭へ帰る");
+    surface.addEventListener("click", () => {
+      if (myToken !== revealToken || dive.disabled) return;
+      Passage.open({ attuned, dive });
+    });
+    if (Passage) row.appendChild(surface);
     const chip = document.createElement("button");
     chip.type = "button"; chip.className = "hz-chip";
     chip.textContent = tr("縁を画像で残す");
@@ -2090,6 +2106,7 @@
     window.setTimeout(() => {
       if (myToken !== revealToken || !candidates.every((b) => choicesEl.contains(b))) return;
       candidates.forEach((b) => { b.disabled = false; });
+      surface.disabled = false;
       // E28: 縁（終端）でも二択を読める状態で focus 着地。
       if (landFocus && document.activeElement === document.body) candidates[0]?.focus({ preventScroll: true });   // E57: mouse/touch 後は着地しない
       queueA11yState();            // E57: 着地の発話の後ろに進行要約
@@ -2258,6 +2275,7 @@
     let suspendedByVisibility = false;
     let audioEpoch = 0, onChange = () => {};
     const transients = new Set(); // E45: scheduled/fading voicesも含めて上限・停止を一元化。
+    let inGarden = false;
     let responseStep = 0;
     // depth=深度(rank/沈下の濃い方・0..1) / dread=圧(0..1) / density=観測者の多声(0..1)。
     // depth.html のリアクティブ設計（深さ→音域/cutoff/残響、多声→密度、圧→不協和/鼓動）を
@@ -2396,7 +2414,7 @@
         dr.osc.detune.setTargetAtTime(baseCents, t, 1.8);
       });
       filter.frequency.setTargetAtTime(Math.max(280, cutoff), t, slow);
-      master.gain.setTargetAtTime((0.24 + d * 0.06) * 0.9, t, 0.8); // E45: 重ねる応答のため固定の余裕を残す。
+      master.gain.setTargetAtTime(inGarden ? 0 : (0.24 + d * 0.06) * 0.9, t, inGarden ? 0.06 : 0.8);
       if (wetGain) wetGain.gain.setTargetAtTime((0.1 + s * 0.34) * audioBudget.wetScale, t, 1.8); // 深いほど広い残響
       if (lfo) lfo.frequency.setTargetAtTime(0.05 + s * 0.1, t, 1.8);
       if (lfoGain) lfoGain.gain.setTargetAtTime(3 + s * 10 + dens * 4 + (colorSeed % 5) + axisWobble, t, 1.8); // うねり幅（cents）＋E21 幹の揺れ
@@ -2407,7 +2425,7 @@
     }
     function schedulePulse() {
       clearPulse();
-      if (!audioBudget.pulse || !on || !playing || document.hidden) return;
+      if (inGarden || !audioBudget.pulse || !on || !playing || document.hidden) return;
       const gap = Math.max(440, Math.round(1150 - cur.dread * 680));
       if (!circuitEnabled) { pulseTimer = setInterval(() => beat(.5), gap); return; }
       nextBeatAt = ctx.currentTime + gap / 1000;
@@ -2462,6 +2480,40 @@
       const voice = { sources, nodes, gain, tag };
       transients.add(voice);
       sources[0].onended = () => releaseTransient(voice);
+    }
+    // namima の制作値。最終音量・ミュート・発音数の制限は本編と共通。
+    const gardenCues = [
+      {"hz":174,"gain":0.0388,"decayMs":2100},
+      {"hz":285,"gain":0.046,"decayMs":1400},
+      {"hz":396,"gain":0.0524,"decayMs":1050},
+      {"hz":417,"gain":0.0423,"decayMs":1700},
+      {"hz":528,"gain":0.0476,"decayMs":1300},
+      {"hz":639,"gain":0.044,"decayMs":1550},
+      {"hz":741,"gain":0.0562,"decayMs":900},
+      {"hz":852,"gain":0.0408,"decayMs":1850},
+      {"hz":963,"gain":0.0372,"decayMs":2350}
+    ];
+    function setGarden(active) {
+      inGarden = active;
+      if (active) clearTransients(null, true);
+      apply(false);
+      schedulePulse();
+    }
+    function chime(hz) {
+      const cue = gardenCues.find(c => c.hz === hz);
+      if (!cue || !inGarden || !on || !playing || !ctx || document.hidden || volume === 0) return false;
+      clearTransients("garden", true);
+      const osc = ctx.createOscillator(), env = ctx.createGain();
+      const t = ctx.currentTime, end = t + cue.decayMs / 1000;
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(hz, t);
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(cue.gain, t + .025);
+      env.gain.exponentialRampToValueAtTime(.0001, end);
+      osc.connect(env); env.connect(compressor);
+      trackTransient([osc], [osc, env], env, "garden");
+      osc.start(t); osc.stop(end);
+      return true;
     }
     // E45/E46: same authored sounds and shared space; circuit changes small response details only.
     function respond(cue) {
@@ -2619,6 +2671,7 @@
       } catch (e) {}
     }
     return {
+      setGarden, chime,
       start, toggle, setVolume, setCircuitEnabled, pulseOnce: (a) => beat(a), respond, glitchHit, setAxis, breath, suspendForVisibility, dispose,
       get circuitEnabled() { return circuitEnabled; },
       get circuitState() { return circuit.frame; },
@@ -3191,19 +3244,23 @@
   //   Audio 側へ畳み込み済み（applyAtmosphere の Audio.update）。depth.html 単体デモは別repoに残す。
   const Music = (() => {
     const chip = $("audio-toggle");
+    function needsResume() {
+      return Audio.suspendedByVisibility || (Preferences.sound && Audio.on && !Audio.playing);
+    }
     function label() {
       if (!chip) return;
-      chip.textContent = tr(Audio.suspendedByVisibility ? "♪ 再開" : Audio.playing ? (Audio.volume === 0 ? "♪ 音量0" : "♪ 鳴っている") : "♪ 鳴らす");
+      chip.textContent = tr(needsResume() ? "♪ 再開" : Audio.playing ? (Audio.volume === 0 ? "♪ 音量0" : "♪ 鳴っている") : "♪ 鳴らす");
       chip.setAttribute("data-on", Audio.playing ? "true" : "false");   // E57: 文言が状態を伝える（鳴らす/鳴っている…）ので aria-pressed の二重状態を外す
       const sound = $("settings-sound");
       if (sound && entered) sound.checked = Audio.playing;
+      if ($("passage")?.open) Passage?.soundLabel();
     }
     // 「沈む」タップ（実手勢・同一document）の中で呼ばれる＝ここで resume が通る。
     Audio.onChange = label;
     function startPrimary() {
       if (chip) chip.hidden = false;
       if (Preferences.sound) {
-        const ready = Audio.start();
+        const ready = Audio.on ? Promise.resolve(Audio.playing) : Audio.start();
         ready?.then?.((started) => { if (started) Audio.respond("enter"); label(); });
       }
       label();
@@ -3220,7 +3277,271 @@
     });
     window.addEventListener("pagehide", () => { Audio.dispose(); label(); });
     window.addEventListener("pageshow", label);
-    return { startPrimary, cycle, setEnabled, label };
+    return { startPrimary, cycle, setEnabled, label, needsResume };
+  })();
+
+  // 地上は深度グラフの外。庭を見たり表紙・縁へ引き返すだけでは一歩も進めない。
+  const Passage = (() => {
+    const gardens = [
+      { hz: 174, name: "深苔の庭", verse: "灯籠をくぐった蛾の影が、苔の上でひとつ増えた。", echo: "親指の腹に、夜露に濡れた苔の感触がある。",
+        homecoming: "苔の上に、私の指のかたちの夜露。" },
+      { hz: 285, name: "枯山水", verse: "三つの石の向こうで、砂紋が一筋だけほどけていく。", echo: "机の白い埃に、砂紋の続きがある。",
+        homecoming: "白い砂に、さっきの線を引き足した。" },
+      { hz: 396, name: "竹の庭", verse: "短冊が裏返るたびに、竹の奥で誰かが息を吸う。", echo: "耳の奥で、さっきの風鈴が一度だけ鳴った。",
+        homecoming: "風鈴の舌に、私の息がまだ残っている。" },
+      { hz: 417, name: "水の庭", verse: "飛石に足をのせる。水の底を、雲が逆さに流れていく。", echo: "袖口から、一滴。床に落ちる音がしない。",
+        homecoming: "袖から落ちた一滴が、今ごろ池に届いた。" },
+      { hz: 528, name: "新緑の庭", verse: "Aidaのふるさと。松の間から、月へ続く石がひとつ浮いた。", echo: "掌をひらくと、松葉が二本、月の色に光った。",
+        homecoming: "松葉を一本、Aidaに。もう一本は、私の手に。" },
+      { hz: 639, name: "露地", verse: "水鉢の縁に片手を置く。障子の向こうでも、手が上がる。", echo: "暗い画面の向こうで、障子が一枚、すっと開いた。",
+        homecoming: "障子の向こうで、誰かが手を振り返した。" },
+      { hz: 741, name: "石の庭", verse: "立石の影が重なった。あいだに、靴一足ぶんの夕焼け。", echo: "靴の中で、あたたかい小石がひとつ転がった。",
+        homecoming: "靴から出した小石に、夕日が残っていた。" },
+      { hz: 852, name: "雲上の庭", verse: "遠い島から橋の軋む音。足裏にはまだ、硬い土がある。", echo: "机の下で、朱い橋の板が小さく軋む。",
+        homecoming: "橋板が一枚、私の歩幅を覚えていた。" },
+      { hz: 963, name: "光の庭", verse: "空に月はひとつ。水の底で、もうひとつが目を開く。", echo: "瞼を閉じたまま、水の底の月が見える。",
+        homecoming: "まばたきのたびに、水底の月も目を閉じる。" }
+    ];
+    const scenes = [
+      { art: "listen", hz: 396, x: 61, y: 32, title: "笹の葉の下で",
+        verse: "葉ずれがやんだ。ちりん。\nAidaが、赤い短冊を見上げている。", action: "短冊に触れる", alt: "朝霧の竹林。小さな緑の精霊と風鈴。" },
+      { art: "pool", hz: 396, x: 52, y: 42, title: "朝の池に、夕暮れ",
+        verse: "赤い短冊の指すほうへ、小径をひと曲がり。\n丸い石門の中だけ、もう月が出ていた。", action: "石門をくぐる", alt: "朝の池の石門に月と夕暮れの山が映る。" },
+      { art: "through", hz: 852, x: 49, y: 49, title: "門のむこう",
+        verse: "飛石を、ひとつ、ふたつ。\n池の続きは雲だった。", action: "朱い橋に乗る", alt: "雲の上の橋が、金色の木へと伸びる。" },
+      { art: "span", hz: 852, x: 73, y: 40, title: "雲を渡る音",
+        verse: "橋のまんなかで風がやむ。\nそれなのに、向こうの島から、ちりん。", action: "音を追う", alt: "二つの島に渡した朱い反り橋。中央に小さなAida。" },
+      { art: "answer", hz: 852, x: 65, y: 49, title: "ふたつめの風鈴",
+        verse: "短冊は、もう揺れていない。\n鳴っていたのは、Aidaの頭の音叉だった。", action: "音叉に手をかざす", alt: "落ち葉の上で、Aidaが二つ目の風鈴と向き合う。" },
+      { art: "afterglow", hz: 963, x: 53, y: 78, title: "音のあと",
+        verse: "最後の音が、月夜の水に落ちた。\n音が消えても、輪はまだ広がっている。", action: "水面をのぞく", alt: "月の下で金色の輪が広がる。白砂の岸にはAida。" },
+      { art: "afterglow", hz: 963, x: 53, y: 78, title: "水の向こう側",
+        verse: "顔を傾ける。水の中の私は、動かない。\n岸に残るAidaの足もとが、遠ざかる。", action: "ひとりで沈む", alt: "水の底に黒い輪がひらく。" },
+      { art: "pool", hz: 396, x: 46, y: 62, title: "手のひらの灯",
+        verse: "隠した明かりが、指のすき間からこぼれた。\nその光を踏んで、Aidaが迎えに来た。", action: "竹林へ戻る", alt: "飛石をたどる小さな灯と、石門で待つAida。" },
+      { art: "answer", hz: 852, x: 30, y: 42, title: "返ってきた声",
+        verse: "水の下で返した声が、短冊を揺らした。\nAidaの音叉が、同じ高さで返事をする。", action: "竹林へ戻る", alt: "夕暮れの風鈴の下で小さな輪が震える。" },
+      { art: "afterglow", hz: 963, x: 53, y: 71, title: "九つめの月",
+        verse: "水に並んだ八つの光。その隣に、もうひとつ。\nAidaが、私のぶんだけ場所をあけていた。", action: "竹林へ戻る", alt: "月の岸に戻ったAidaと、金色の輪。" }
+    ];
+
+    const dialog = $("passage"), frame = $("path-frame"), art = $("path-art");
+    const map = $("path-map"), grid = $("path-grid"), touch = $("path-touch");
+    const go = $("path-go"), back = $("path-back"), title = $("passage-title");
+    const hear = $("path-hear"), sound = $("path-sound"), close = $("path-close");
+    const imageOf = id => "assets/gardens/" + id + ".webp";
+    function showPicture(id, description) {
+      art.alt = description;
+      const src = imageOf(id);
+      if (art.getAttribute("src") === src) return;
+      // 新しい窓枠や光が読み込み前の景色に重ならないようにする。
+      art.style.opacity = "0";
+      art.onload = art.onerror = () => { art.style.opacity = ""; };
+      art.src = src;
+    }
+    const viewpoints = $("path-views");
+    const station = $("path-station"), keepsake = $("path-keepsake");
+    // 更新中に古い表紙が残っていても、地下への直行は使えるようにする。
+    if (![dialog, frame, art, map, grid, touch, go, back, title, hear, sound, close,
+      viewpoints, station, keepsake, $("gate-garden"), $("path-verse"), $("path-place"),
+      $("path-progress")].every(Boolean) || !dialog.showModal || !viewpoints.firstElementChild) return null;
+    const shores = {
+      "528-water_edge": "足を引くと、小石がひとつ、水ぎわまで転がった。",
+      "528-island_bridge": "石橋を、灯りがひと足先に渡っていく。",
+      "528-far_shore": "大きな石のすき間から、向こう岸の光が細く漏れている。"
+    };
+    function lookFrom(button) {
+      const id = button.dataset.view;
+      station.hidden = id !== "528-far_shore";
+      station.textContent = tr("向こうの灯へ");
+      for (const b of viewpoints.children) b.setAttribute("aria-current", String(b === button));
+      showPicture(id, tr(inspecting.name) + "　" + button.textContent);
+      $("path-verse").textContent = tr(shores[id] || inspecting.verse);
+    }
+    for (const button of viewpoints.children) button.onclick = () => lookFrom(button);
+    const fork = gardens.find(g => g.hz === 396);
+    let edge, step, mode, selected, inspecting, currentHz, walkHz, guardUntil;
+    let stationOrigin;
+    const visible = () => mode === "visit" ? inspecting : scenes[step];
+    const active = () => dialog.open && performance.now() >= guardUntil;
+
+    function soundLabel() {
+      const supported = !!(window.AudioContext || window.webkitAudioContext);
+      sound.disabled = !supported || Audio.volume === 0;
+      sound.textContent = tr(!supported ? "音が使えません" : Audio.volume === 0 ? "音量 0" :
+        Music.needsResume() ? "音を再開" : Preferences.sound ? "音あり" : "音なし");
+      const audible = supported && Preferences.sound && Audio.volume > 0 && !Music.needsResume();
+      sound.dataset.on = String(audible);
+      hear.disabled = !audible;
+      hear.textContent = (audible ? "♪  " + tr("聴き直す") + "　" : "") + currentHz + " Hz";
+    }
+    function play() {
+      if (hear.disabled || document.hidden || !dialog.open) return;
+      try {
+        if (!Audio.on) Audio.start();
+        Audio.chime(currentHz);
+      } catch (_) {
+        // AudioContext が利用できないときも、絵と文字だけで最後まで進める。
+        Audio.dispose();
+        Preferences.sound = false;
+        soundLabel();
+      }
+    }
+    function fillGrid() {
+      grid.replaceChildren();
+      for (const garden of gardens) {
+        const button = document.createElement("button");
+        button.type = "button";
+        if (garden === selected) button.setAttribute("aria-current", "true");
+        const picture = document.createElement("img");
+        picture.src = imageOf(garden.hz); picture.alt = "";
+        const caption = document.createElement("span");
+        caption.textContent = tr(garden.name);
+        const pitch = document.createElement("small");
+        pitch.textContent = garden.hz + " Hz";
+        button.append(picture, caption, pitch);
+        button.onclick = () => { inspecting = garden; show("visit"); };
+        grid.appendChild(button);
+      }
+    }
+    function present(ring) {
+      soundLabel();
+      if (ring) play();
+      guardUntil = performance.now() + REDUCED_UNLOCK_MS;
+      dialog.scrollTop = 0;
+      title.focus({ preventScroll: true });
+    }
+    // 駅は庭と「並行」のどちらからも訪ねられる。出発点の景色と音はそのまま残す。
+    function visitStation(answer = "") {
+      if (!answer) stationOrigin = { mode, hz: currentHz, view: viewpoints.querySelector('[aria-current="true"]') };
+      stationOrigin.answer = answer;
+      const parallel = stationOrigin.mode === "walk";
+      const tap = answer === "tap";
+      mode = "station";
+      dialog.dataset.mode = mode;
+      dialog.dataset.step = answer;
+      viewpoints.hidden = touch.hidden = map.hidden = station.hidden = keepsake.hidden = true;
+      showPicture(963, tr("月の前を横切る、窓の灯った夜汽車。"));
+      $("path-place").textContent = tr("星の停まる駅");
+      title.textContent = tr(!answer ? "向かいの窓へ" : tap ? "ふたつの窓" : "発車のあと");
+      const lines = tap ? ["向こうからも、こつん。", "ふたつの窓に、同じ音の輪がひろがった。"] :
+        answer ? ["列車は、星を一両ずつ連れていった。", "最後の窓で、私が小さく手を振った。"] :
+        parallel ? ["地下で別れた私が、向かいの窓を開けた。", "線路を挟んで、星がひとつずつ灯る。"] :
+        ["列車の窓が、池の向こうで一枚だけ光る。", "そこにも私がいて、指先を窓にあてている。"];
+      $("path-verse").textContent = lines.map(line => tr(line)).join("\n");
+      go.textContent = tr(!answer ? "窓をたたく" : parallel ? "帰り道に戻る" : "奥岸に戻る");
+      back.hidden = !!answer;
+      back.textContent = tr("見送る");
+      currentHz = tap ? stationOrigin.hz : answer ? 852 : 963;
+      present(true);
+    }
+    function show(next, ring = true, view = viewpoints.firstElementChild) {
+      mode = next;
+      const scene = visible(), atlas = mode === "map", visiting = mode === "visit";
+      const crossing = !atlas && !visiting && step === 6;
+      const home = mode === "walk" && step > 6;
+      const garden = gardens.find(g => g.hz === scene.hz);
+      // 地図で別の庭を試し聴きしても、小径で聴き直す音は変えない。
+      if (mode === "walk" && ring) walkHz = crossing || home ? selected.hz : scene.hz;
+      currentHz = visiting ? scene.hz : atlas ? selected.hz : walkHz;
+      dialog.dataset.mode = mode;
+      dialog.dataset.step = mode === "walk" ? String(step) : "";
+      map.hidden = false;
+      station.hidden = !home || state.activeTrunk !== "other";
+      station.textContent = tr("向かいの窓へ");
+      frame.hidden = atlas;
+      grid.hidden = !atlas;
+      viewpoints.hidden = !visiting || scene.hz !== 528;
+      if (atlas) fillGrid();
+      if (!atlas) {
+        if (viewpoints.hidden) showPicture(visiting ? scene.hz : scene.art, tr(visiting ? scene.name : scene.alt));
+        touch.hidden = visiting || crossing;
+        touch.style.left = (scene.x || 50) + "%";
+        touch.style.top = (scene.y || 50) + "%";
+        touch.setAttribute("aria-label", tr(visiting ? scene.name : scene.action));
+      }
+      const chapter = home ? "帰り道" : "雲を渡る音";
+      $("path-place").textContent = atlas ? "A I D A    /    01 — 09" :
+        visiting ? "0" + (gardens.indexOf(scene) + 1) + "   /   " + scene.hz + " Hz" :
+        tr(chapter) + "　·　" + tr(garden.name);
+      title.textContent = tr(atlas ? "九つの庭" : visiting ? scene.name : scene.title);
+      let verse = tr(atlas ? "ひとつ選ぶと、その庭の音を水の下へ持っていける。" : scene.verse);
+      if (home && edge.attuned) verse = tr(state.waiting?.covered ?
+        "灯を隠した手をひらく。" : "声を返した唇に、夜露がつく。") + "\n" + verse;
+      $("path-verse").textContent = verse;
+      keepsake.hidden = !home || !state.garden;
+      keepsake.textContent = keepsake.hidden ? "" : tr(state.garden.homecoming);
+      if (!viewpoints.hidden) lookFrom(view);
+      go.textContent = tr(atlas ? "旅に戻る" : visiting ? "この音を連れていく" : scene.action);
+      back.hidden = atlas || (!visiting && !home && step === 0);
+      back.textContent = tr(visiting ? "九つの庭" : home ? "もう一度沈む" : crossing ? "岸に戻る" : "前の景色");
+      map.textContent = atlas ? tr("旅に戻る") : tr("九つの庭");
+      close.textContent = tr(edge ? "縁に戻る" : "表紙に戻る");
+      const position = mode !== "walk" || step >= 6 ? "" : "0" + (step + 1) + " / 06　";
+      $("path-progress").textContent = position + "◇ " + tr(selected.name);
+      present(ring && !atlas);
+    }
+    function leave(dive = false) {
+      if (!dialog.open) return;
+      const destination = edge;
+      dialog.close();
+      if (!destination && !dive) Audio.dispose();
+      Audio.setGarden(false);
+      Music.label();
+      if (!dive) return;
+      state.fromGarden = selected;
+      if (destination) confirmThen(destination.dive, descendAgain);
+      else enter();
+    }
+    function forward() {
+      if (!active()) return;
+      if (mode === "station") {
+        if (!stationOrigin.answer) return visitStation("tap");
+        return show(stationOrigin.mode, false, stationOrigin.view);
+      }
+      if (mode === "map") return show("walk", false);
+      if (mode === "visit") {
+        selected = inspecting;
+        walkHz = selected.hz;
+        show("walk", false);
+        play();
+        return;
+      }
+      if (step === 6) return leave(true);
+      step = step > 6 ? 0 : step + 1;
+      show("walk");
+    }
+    function open(destination = null) {
+      if (dialog.open) return;
+      edge = destination;
+      selected = state.garden || fork;
+      step = !edge ? 0 : edge.attuned ? 9 : state.waiting?.covered ? 7 : 8;
+      Audio.setGarden(true);
+      dialog.showModal();
+      show("walk");
+    }
+    close.onclick = () => leave();
+    dialog.addEventListener("cancel", e => { e.preventDefault(); leave(); });
+    station.onclick = () => { if (active()) visitStation(); };
+    map.onclick = () => show(mode === "map" ? "walk" : "map", false);
+    go.onclick = touch.onclick = forward;
+    back.onclick = () => {
+      if (!active()) return;
+      if (mode === "station") return visitStation("pass");
+      if (mode === "visit") return show("map", false);
+      if (step > 6) return leave(true);
+      if (step > 0) { step--; show("walk"); }
+    };
+    sound.onclick = () => {
+      if (Audio.volume === 0) return;
+      const enable = Music.needsResume() || !Preferences.sound;
+      Preferences.sound = enable;
+      if (Audio.on && Audio.playing !== enable) Audio.toggle();
+      soundLabel(); Music.label();
+      if (enable) play();
+    };
+    hear.onclick = play;
+    return { open, soundLabel };
   })();
 
   function setupReadingSettings() {
@@ -3399,7 +3720,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e71", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e72.1", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -3418,7 +3739,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e71", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e72.1", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -3479,6 +3800,7 @@
   }
   // E57: 実行状態の初期化を restart から分離＝forgetAll が wipe と同期で呼ぶ（遅延 restart が世代で飛んでも消した記憶を書き戻さない）。
   function clearRun() {
+    state.garden = null; state.fromGarden = null;
     state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.waiting = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
     Audio.setAxis(null);     // E21: 全消去/再起動で音の軸色も従来の地へ戻す
     lastPhase = "surface";   // A4: restart/forget でも跨ぎ検知を初期化（再降下で最初の跨ぎが効く）
@@ -3503,7 +3825,7 @@
   document.addEventListener("keydown", (e) => {
     if (!e.repeat || (e.key !== "Enter" && e.key !== " ")) return;
     const t = e.target;
-    if (t && t.closest && t.closest("#choices, .hz-gate, #forget-dialog")) e.preventDefault();
+    if (t && t.closest && t.closest("#choices, .hz-gate, #forget-dialog, #passage")) e.preventDefault();
   }, true);
   setupReadingSettings();
   // E47: CSSだけの有限カメラ。非表示/BFCacheで停止し、可視へ戻った位置から再開する。
@@ -3525,7 +3847,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e71", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e72.1", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
@@ -3569,6 +3891,12 @@
     // 「沈む」の実タップ＝同一document の手勢。この中で enter()→Audio.start()→resume() が走る
     // ＝モバイルで AudioContext を堅牢に解禁できる（cross-document iframe・全画面オーバーレイは廃止）。
     gb.addEventListener("click", enter);
+    const walk = $("gate-garden");
+    if (walk && Passage) {
+      walk.addEventListener("click", () => Passage.open());
+      walk.disabled = false;
+      walk.hidden = false;
+    }
     // すべての復元・描画・listener配線が成功してから、最後に入口をreadyへする。
     if (gateNote) gateNote.textContent = "音あり推奨・片手で読める縦長";
     setupLanguage();
