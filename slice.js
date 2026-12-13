@@ -3641,6 +3641,564 @@
     return { arrange, film, stop };
   })();
 
+  // 528. Distances are in garden units. One path for walking, the guide and low-motion stops.
+  const GardenPath = (() => {
+    const span = 9, middle = span / 2, end = 11.8;
+    const height = z => .22 + .45 * Math.sin(Math.PI * clamp(z / span, 0, 1));
+    const place = z => z < 0 ? "州浜" : z < span ? "石橋" : "奥岸";
+    function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+    function move(p, right, ahead) {
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+      const z = clamp(p.z + ahead * c - right * s, -5, 13);
+      const x = clamp(p.x + right * c + ahead * s, -4.2, 4.2);
+      // Slide along a bank or the side of the bridge. Never snap onto it from open water.
+      const inside = Math.abs(p.x) <= .97;
+      p.z = inside ? z : p.z <= 0 ? Math.min(0, z) : Math.max(span, z);
+      p.x = p.z > 0 && p.z < span ? clamp(x, -.97, .97) : x;
+    }
+    function target(p) { return p.z >= span ? middle : p.z < middle - .15 ? middle : end; }
+    function guide(p, stop, distance) {
+      // Center on solid ground before crossing, even if the visitor turned around.
+      const bank = p.z <= 0 ? 0 : span;
+      const dz = (Math.abs(p.x) > .97 ? bank : stop) - p.z;
+      const length = Math.hypot(p.x, dz);
+      const part = length ? Math.min(1, distance / length) : 1;
+      p.x *= 1 - part;
+      p.z += dz * part;
+      const facing = stop < p.z ? Math.PI * Math.min(1,(p.z-stop)/3.5) : 0;
+      p.yaw += Math.atan2(Math.sin(facing - p.yaw), Math.cos(facing - p.yaw)) * Math.min(1, distance * 2.2);
+      p.tilt *= 1 - Math.min(1, distance * 2.2);
+      if (part === 1 && Math.abs(p.z-stop)<1e-6) {
+        Object.assign(p, { x: 0, z: stop, yaw: 0, tilt: 0 });
+        return true;
+      }
+      return false;
+    }
+    function koi(i, time) {
+      const phase = time*.43+i*2.5;
+      return { x:.5+Math.sin(phase)*.21, y:.46+Math.cos(phase)*.18, phase, hz:[528,417,639][i] };
+    }
+    return { span, middle, end, place, height, clamp, move, target, guide, koi };
+  })();
+
+  // A perspective camera above a slightly arched deck. Paint the distant landscape
+  // and the pond first. Plants are seeded ink cutouts, shared by land and reflection.
+  function paintGarden(canvas, ctx) {
+    const { height, span, clamp } = GardenPath;
+    const { sin, cos, abs, PI } = Math, tau = 2 * PI;
+    let seed = 528;
+    const rnd = () => ((seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296);
+    function oval(c, x, y, w, h, color, angle = 0) {
+      c.beginPath(); c.ellipse(x, y, w, h, angle, 0, tau);
+      c.fillStyle = color; c.fill();
+    }
+    function glow(c, x, y, radius, color) {
+      const g = c.createRadialGradient(x, y, 0, x, y, radius);
+      g.addColorStop(0, color); g.addColorStop(1, "transparent");
+      c.fillStyle = g; c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    function fill(c, points, color) {
+      if (!points.length) return;
+      c.beginPath();
+      for (const [x,y] of points) c.lineTo(x,y);
+      c.closePath(); c.fillStyle = color; c.fill();
+    }
+    function wash(c, y, bottom, stops) {
+      const g = c.createLinearGradient(0, y, 0, bottom);
+      for (const [at, color] of stops) g.addColorStop(at, color);
+      return g;
+    }
+    function stamp(size, draw) {
+      const img = document.createElement("canvas");
+      img.width = img.height = size;
+      const c = img.getContext("2d");
+      c.scale(size / 400, size / 400); draw(c);
+      return img;
+    }
+    function pine(lean) {
+      return stamp(720, c => {
+        const limb = (x,y,u,v,r) => {
+          const dx = u-x, dy = v-y, n = r / Math.hypot(dx,dy);
+          fill(c, [[x+dy*n,y-dx*n],[u+.55*dy*n,v-.55*dx*n],[u-.55*dy*n,v+.55*dx*n],[x-dy*n,y+dx*n]], "#1c1924");
+          oval(c,u,v,r*.62,r*.62,"#1c1924");
+          c.strokeStyle = "#c57e4c87"; c.lineWidth = .9;
+          c.beginPath(); c.moveTo(x-dy*n,y+dx*n); c.lineTo(u-.55*dy*n,v+.55*dx*n); c.stroke();
+        };
+        function crown(x,y,w) {
+          for (let i=0; i<35; i++) {
+            const dx = (rnd()-.5)*w, dy = rnd()*w*.11 + dx*dx/w*.55;
+            const a = x+dx, b = y+dy, r = (rnd()+.66)*w*.105;
+            const color = ["#0c2026","#10272a","#172d2a","#10212a"][i%4];
+            oval(c,a,b,r,r*.73,color);
+            for (let j=0;j<29;j++) {
+              const angle = rnd()*4.2-.5, length = (rnd()*.8+.8)*r;
+              const u = a+cos(angle)*length, v = b-sin(angle)*length;
+              fill(c, [[a-1.4,b],[u,v],[a+1.4,b-1.1]], j%9 === 0 ? "#71825093" : color);
+            }
+          }
+          for (let i=0;i<90;i++) {
+            const dx = (rnd()-.5)*w;
+            oval(c,x+dx,y+dx*dx/w*.55-w*rnd()*.12,.4+rnd()*1.6,.65, i%5 ? "#58714f99" : "#eca967b5", -rnd());
+          }
+        }
+        let x = 200, y = 402;
+        const crowns = [];
+        for (let i=0;i<10;i++) {
+          const dir = i%2 ? 1 : -1;
+          const u = clamp(x+(rnd()-.5)*42 + lean*5,93,307), v = y-35;
+          limb(x,y,u,v,16-i*1.48);
+          if (i>=2) {
+            const a = clamp(x+dir*(65+rnd()*(9-i)*9),93,307);
+            const b = y-22-rnd()*18;
+            limb(x,y,a*.6+x*.4,y-10,7.9-i*.65);
+            limb(a*.6+x*.4,y-10,a,b,4.6-i*.35);
+            crowns.push([a,b-13,82+(10-i)*4]);
+            crowns.push([a*.6+x*.4,y-25,48]);
+          }
+          x=u; y=v;
+        }
+        for (const group of crowns) crown(...group);
+        crown(x,y-18,113);
+      });
+    }
+    const pines = [pine(-1),pine(1),pine(0)];
+    const grass = stamp(144,c => {
+      for (let i=0;i<100;i++) {
+        const x = 200+(rnd()-.5)*182, dx = (rnd()-.5)*278, h = 56+130*rnd();
+        fill(c,[[x-6,402],[x+dx*.32,410-h*.79],[x+dx,400-h],[x+dx*.36,422-h*.72],[x+6,402]],
+          ["#202a28","#253832","#3b5139","#4e633d","#b9a45a"][i%5]);
+      }
+    });
+    const rocks = Array.from({length:4}, () => stamp(180,c => {
+      const y = 166+rnd()*105;
+      const ridge = [[8,388],[32,y+40],[140,y],[290,y+14],[360,y+76],[394,392]];
+      fill(c,[...ridge,[339,400],[65,400]],wash(c,y,400,[[0,"#5b4950"],[1,"#141724"]]));
+      fill(c, [ridge[1],ridge[2],ridge[3],[210,y+51]], "#897062");
+      fill(c, [ridge[3],ridge[4],ridge[5],[332,378]], "#b37d54");
+      fill(c, [ridge[0],ridge[1],[210,y+51],[92,397]], "#201c2a9a");
+      for(let i=0;i<380;i++) oval(c,70+rnd()*260,y+46+rnd()*(340-y),rnd()*3,1.2,"#dbc68e44");
+    }));
+    const lantern = stamp(360, c => {
+      const stone = "#292434", rim = "#cb925e";
+      c.fillStyle = stone; c.fillRect(178,219,44,162); c.fillRect(122,352,156,48);
+      c.fillStyle = rim; c.fillRect(214,236,8,116); c.fillRect(122,352,156,5);
+      fill(c,[[98,242],[109,209],[291,209],[302,242]],stone);
+      c.fillStyle = "#ffc974"; c.fillRect(109,209,182,6);
+      c.fillStyle = stone; for (const x of [130,253]) c.fillRect(x,102,17,110);
+      fill(c,[[62,114],[114,93],[174,54],[226,54],[286,93],[338,114]],stone);
+      fill(c,[[210,54],[226,54],[286,93],[338,114],[267,114]],"#986245");
+      oval(c,200,47,20,23,stone);
+      glow(c,200,162,160,"#ff9d36d9"); glow(c,200,162,87,"#ffb637");
+      oval(c,200,158,39,47,"#fff3bc");
+    });
+    const spirit = stamp(320,c => {
+      glow(c,200,258,198,"#c8ff8d99");
+      c.strokeStyle="#ffdd7a"; c.lineWidth=10; c.lineCap="round"; c.beginPath();
+      c.moveTo(178,36); c.lineTo(178,96); c.bezierCurveTo(178,136,222,136,222,96);
+      c.lineTo(222,36); c.moveTo(200,126); c.lineTo(200,200); c.stroke();
+      oval(c,159,161,52,19,"#a0d350",.45); oval(c,234,155,44,17,"#d5ea73",-.72);
+      oval(c,163,366,30,19,"#548839",-.28); oval(c,237,366,30,19,"#548839",.28);
+      oval(c,115,296,19,37,"#80ad46",.42); oval(c,285,296,19,37,"#80ad46",-.42);
+      oval(c,200,269,89,101,wash(c,172,367,[[0,"#e2eb83"],[.56,"#9acc4e"],[1,"#397e47"]]));
+      c.strokeStyle="#ffdb72"; c.lineWidth=4; c.beginPath();
+      c.moveTo(200,345); c.quadraticCurveTo(181,339,180,316);
+      c.lineTo(200,333); c.lineTo(220,316); c.quadraticCurveTo(220,339,200,345); c.stroke();
+      for(const x of [160,240]) {
+        oval(c,x,258,12,19,"#12252d"); oval(c,x+3,251,4,5,"white");
+        oval(c,x+(x-200)*.46,284,13,7,"#fa9f6a");
+      }
+      c.lineWidth=5; c.strokeStyle="#243d32"; c.beginPath(); c.arc(200,274,12,.3,PI-.3); c.stroke();
+    });
+    const gate = stamp(640,c => {
+      // A single, lit train window between two stones.
+      glow(c,200,215,194,"#ffca6099");
+      c.fillStyle="#1c2232"; c.fillRect(123,100,154,300);
+      c.fillStyle=wash(c,113,363,[[0,"#fff0ac"],[1,"#de724c"]]); c.fillRect(136,113,128,250);
+      c.fillStyle="#5b3a36"; c.fillRect(196,113,8,250); c.fillRect(136,207,128,7);
+      c.fillStyle="#1d202d"; c.fillRect(32,93,336,18); c.fillRect(100,371,200,29);
+      fill(c,[[12,95],[200,22],[388,95]],"#202234");
+      fill(c,[[50,95],[200,35],[350,95]],"#71443e");
+      c.fillStyle="#dc9158"; c.fillRect(24,92,352,3); c.fillRect(100,372,200,4);
+      for (const x of [69,319]) {
+        c.fillStyle="#231f31"; c.fillRect(x,108,12,292);
+        c.fillStyle="#f2a758"; c.fillRect(x+10,108,2,287);
+        oval(c,x+6,143,13,19,"#ffd073"); glow(c,x+6,143,48,"#ff992ca6");
+      }
+      oval(c,200,72,25,25,"#222133"); oval(c,200,72,21,21,"#ffe6a4");
+      c.strokeStyle="#57383a"; c.lineWidth=3; c.beginPath();
+      c.moveTo(200,55); c.lineTo(200,72); c.lineTo(210,79); c.stroke();
+      glow(c,200,72,37,"#ffb75466");
+    });
+    const objects = [];
+    function put(image,x,z,size,y=height(z)) { objects.push({image,x,z,size,y}); }
+    for(let i=0;i<64;i++) {
+      const a=tau*i/64, x=27*cos(a), z=5+27*sin(a);
+      if (sin(a)>.81 && x>-8 && x<13) continue;
+      put(pines[i%3],x,z,2+6*rnd(),0);
+      put(rocks[i%4],x,z,2+4*rnd(),0);
+    }
+    for(const [x,z,size,i] of [[-5.8,-.55,6,1],[5.8,.3,7.5,0],[-4,10.2,5.8,2],[5,13,4.4,0],
+      [-3,-6.3,5.4,0],[4.1,-6.6,6.2,1],[-6.1,16,7.2,2],[1.6,17,4,0],[-9,5,3.3,1],[11,7,4.1,0]]) {
+      put(rocks[i],x,z,size*.59,0); put(pines[i],x,z,size,.18);
+    }
+    for(const [x,z] of [[-1.6,.25],[1.6,8.7],[3.5,-5.9],[-3.9,14.3]]) {
+      put(rocks[1],x,z,1.25,0); put(lantern,x,z,2.15,.34);
+    }
+    put(gate,0,16.5,3.2);
+    for(let i=0;i<36;i++) {
+      const x=(i%2?1:-1)*(1.64+rnd()*3.6), z=14.3+rnd()*2.6;
+      put(i%3 ? grass : rocks[i%4],x,z,1.2+rnd()*1.45);
+    }
+    for(let i=0;i<160;i++) {
+      const x=(i%2?1:-1)*(1.4+rnd()*5), z=(i%4<2 ? -.07 : 9.07)+(rnd()-.5)*.66;
+      put(i%3?grass:rocks[i%4], x,z,.23+rnd()*.85,i%3?.2:0);
+    }
+    for(let i=0;i<60;i++) {
+      const x=(i%2?1:-1)*(5.15+rnd()), z=i%4<2?-rnd()*6:9+rnd()*7;
+      put(i%3?grass:rocks[i%4],x,z,.8+rnd()*2);
+    }
+    for (const [x,z,r] of [[-4.6,2,1.5],[-5,3,1.85],[-2.8,6,.94],[5.4,2,1],[5.8,2.45,.75],[5.7,7,1.4]]) {
+      put(rocks[2],x,z,r,0);
+    }
+    const stars = Array.from({length:420},()=>[tau*rnd(), .08+rnd()*.95, rnd()]);
+    const gravel = Array.from({length:1700},(_,i)=>{
+      const x = rnd()*11-5.5, z = i%2 ? -rnd()*5.7 : span+rnd()*6.7;
+      return [x,z,.008+rnd()*.042,["#dcc18b","#33273a","#f5d2a7","#503946","#9b7c65"][i%5]];
+    });
+    const ripples = Array.from({length:560},()=>[rnd(),rnd(),rnd()]);
+    const motes = Array.from({length:110},()=>[rnd()*16-8,rnd()*19-5,rnd()*2.8+.27]);
+
+    return function paint(p, time, wave) {
+      const W = canvas.width, H = canvas.height;
+      const f = Math.min(H*1.13, Math.max(W*.63, Math.min(H*.93,W*1.04)));
+      const horizon = H * (p.peek ? -.04 : .43 + p.tilt);
+      const yaw = p.peek ? PI/2 : p.yaw, c = cos(yaw), s = sin(yaw);
+      const cx = p.peek ? 1.15 : p.x, cz = p.peek ? clamp(p.z, 3.2, 5.8) : p.z;
+      const eye = height(cz) + (p.peek ? .57 : 1.45);
+      const project = (x,z) => {
+        const depth = (x-cx)*s + (z-cz)*c;
+        return [W/2 + ((x-cx)*c - (z-cz)*s)*f/depth, f/depth];
+      };
+      const moon = p.peek ? 0 : .255 - yaw, mx = W/2 + f*Math.tan(moon);
+      const radius = p.peek ? Math.min(W,H)*.106 : f*.074, rise = p.peek ? H*.5 : f*.257;
+      const moonUp = cos(moon) > 0 && mx > -W && mx < 2*W;
+      const sky = wash(ctx,horizon-f*.57,horizon,[[0,"#06162f"],[.35,"#233364"],[.65,"#834d7a"],[.87,"#de7458"],[1,"#ffbc6e"]]);
+      ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+      for(const [angle,alt,r] of stars) {
+        const a = angle-yaw, x = W/2 + f*Math.tan(a);
+        if(cos(a)>0 && x>0 && x<W) oval(ctx,x,horizon-f*alt,1.6*r,1.6*r,"#ffe5c1b5");
+      }
+      if(moonUp) {
+        glow(ctx,mx,horizon-rise,radius*4,"#ffbf749e");
+        glow(ctx,mx,horizon-rise,radius*1.6,"#ffdc7e");
+        oval(ctx,mx,horizon-rise,radius,radius,"#fff6d6");
+      }
+      for(let i=0;i<3;i++) {
+        const ridge=[[0,horizon+1]];
+        for(let x=0;x<W+7;x+=7) {
+          const a=Math.atan((x-W/2)/f)+yaw;
+          const h=.08-i*.023+.027*sin(9*a+i*5)+.014*sin(26*a+i*7)+.006*cos(a*73+i)+.0016*sin(a*153);
+          ridge.push([x,horizon-f*h]);
+        }
+        fill(ctx,[...ridge,[W,horizon+1]],["#75365085","#583550c9","#342844"][i]);
+      }
+      const water=wash(ctx,horizon,H,[[0,"#f3985b"],[.2,"#a55851"],[.59,"#3e3551"],[1,"#0b2330"]]);
+      ctx.fillStyle=water; ctx.fillRect(0,horizon,W,H-horizon);
+      if(moonUp && !p.peek) {
+        const ry = horizon + rise;
+        ctx.save(); ctx.beginPath(); ctx.rect(0,horizon,W,H-horizon); ctx.clip();
+        glow(ctx,mx,ry,4.4*radius,"#ffb15dce");
+        for(let j=-radius;j<radius;j+=2) {
+          const r=Math.sqrt(radius*radius-j*j);
+          ctx.fillStyle="#ffe8aa";
+          ctx.fillRect(mx-r+sin(j*.41+time*2)*4,ry+j,r*2,1.87);
+        }
+        ctx.restore();
+      }
+      const guideZ = Math.min(cz + 2.95,15);
+      const guide = { image: spirit, x: -.31, z: guideZ, size: .99, y: height(guideZ)+.4+.07*sin(time*2.2) };
+      p.hit = null;
+      const seen = [];
+      for(const o of p.peek ? objects : [...objects,guide]) {
+        const [x,k] = project(o.x,o.z), size = o.size*k;
+        if (!(k>0 && k < f/.19 && x+size*.5>=0 && x-size*.5<=W)) continue;
+        const foot = horizon+(eye-o.y)*k;
+        if(foot-size>H || (foot<0 && !p.peek)) continue;
+        seen.push({...o,x,k,foot,size});
+      }
+      seen.sort((a,b)=>a.k-b.k);
+      ctx.save(); ctx.translate(0,2*horizon); ctx.scale(1,-1); ctx.globalAlpha=p.peek ? .24 : .44;
+      for(const o of seen) {
+        const y=horizon-(eye+o.y)*o.k;
+        ctx.drawImage(o.image,o.x-o.size*.5,y-o.size,o.size,o.size);
+      }
+      ctx.restore();
+      for (const [u,v,r] of ripples) {
+        const x = ((u-yaw*.47+4)%1)*W+6*sin(v*56+time), y=horizon+(H-horizon)*v*v;
+        const lit = moonUp && abs(x-mx)<radius*(.43+v*2);
+        ctx.fillStyle=lit?"#ffe4a6c7":r>.48?"#f2b08e47":"#291c3c2e";
+        ctx.fillRect(x,y,(r*.026+.006)*W*(.35+v),1+r*v*2);
+      }
+      // Clip each face against the eye before projection, including when looking back.
+      function face(points,color) {
+        const vertices=points.map(([x,y,z])=>[(x-cx)*c-(z-cz)*s,eye-y,(x-cx)*s+(z-cz)*c]);
+        const clip=[], near=.08;
+        let prev=vertices[vertices.length-1];
+        for(const v of vertices) {
+          if((prev[2]>=near)!==(v[2]>=near)) {
+            const t=(near-prev[2])/(v[2]-prev[2]);
+            clip.push([prev[0]+(v[0]-prev[0])*t,prev[1]+(v[1]-prev[1])*t,near]);
+          }
+          if(v[2]>=near) clip.push(v);
+          prev=v;
+        }
+        if(clip.length>=3) fill(ctx,clip.map(([x,y,z])=>[W/2+x*f/z,horizon+y*f/z]),color);
+      }
+      for(const [z,l] of [[0,-9],[9,18]]) {
+        face([[-6,.215,z],[6,.215,z],[6,.215,l],[-6,.215,l]],"#66504b");
+        face([[-5,.22,z],[5,.22,z],[5,.22,l],[-5,.22,l]],wash(ctx,horizon,H,[[0,"#ecc181"],[1,"#54404b"]]));
+        for(const sign of [-1,1]) face([[sign*3.7,.225,z],[sign*6,.225,z],[sign*6,.225,l],[sign*1,.225,l]],"#485137");
+      }
+      for(const [x,z,r,color] of gravel) {
+        const [u,k]=project(x,z), y=horizon+(eye-.22)*k;
+        if(k>0 && u>0 && u<W && y<=H && k*r>.55) oval(ctx,u,y,k*r,k*r*.52,color);
+      }
+      const deck=(x,z,h=0)=>[x,height(z)+h,z];
+      for(let i=0;i<15;i++) {
+        const n= c>0 ? 14-i : i, a=n*.6, b=(n+1)*.6;
+        face([deck(-1.16,a),deck(1.16,a),deck(1.16,b),deck(-1.16,b)],"#292433");
+        for(const sign of [-1,1]) {
+          const x=1.16*sign;
+          face([deck(x,a),deck(x,b),deck(x,b,-.18),deck(x,a,-.18)],"#342835");
+          face([deck(x,a+.01,.008),deck(.98*sign,a+.01,.008),deck(.98*sign,b,.008),deck(x,b,.008)],sign===1?"#ca9664":"#8e7363");
+        }
+        face([deck(-.97,a+.016),deck(.97,a+.016),deck(.97,b),deck(-.97,b)],
+          ["#927669","#a1816b","#8c7163","#a78471","#927965"][n%5]);
+        face([deck(.8,a+.016),deck(.955,a+.016),deck(.955,b),deck(.88,b)],"#ffd78c7d");
+        for(let j=0;j<21;j++) {
+          const x=sin(j*84+n*13)*.89,z=a+.05+(j*53%17)*.03;
+          face([deck(x,z),deck(x+.027+sin(n*j)*.035,z+.012),deck(x-.05,z+.014)],j%2?"#50323d82":"#ffd4a581");
+        }
+      }
+      for(const o of seen) {
+        if(o.image===spirit) {
+          p.hit = { x:o.x, y:o.foot-.39*o.size, r:o.size*.36 };
+          oval(ctx,o.x,horizon+(eye-height(o.z))*o.k,o.size*.32,o.size*.05,"#231a2b60");
+          glow(ctx,o.x,o.foot-.4*o.size,o.size*.63,"#e2ff8c54");
+        }
+        ctx.drawImage(o.image,o.x-o.size*.5,o.foot-o.size,o.size,o.size);
+      }
+      for(const [x,z,y] of motes) {
+        const [u,k]=project(x,z), v=horizon+k*(eye-y-.11*sin(time+x));
+        if(k>0 && k<f && u>=0 && u<W && v>0 && v<H) {
+          const r=Math.min(4,.017*k+.7);
+          glow(ctx,u,v,r*5,"#ffc83f87"); oval(ctx,u,v,r,r,"#ffe69d");
+        }
+      }
+      if (p.peek) {
+        const unit=Math.min(W,H);
+        const ry=horizon+rise;
+        ctx.fillStyle=wash(ctx,0,H,[[0,"#19233847"],[.5,"#04324160"],[1,"#0b2330"]]);
+        ctx.fillRect(0,0,W,H);
+        glow(ctx,mx,ry,3.4*radius,"#ffb15da6");
+        for(let j=-radius;j<radius;j+=2) {
+          const r=Math.sqrt(radius*radius-j*j);
+          const distance=wave?Math.hypot(wave.x*W-mx,wave.y*H-ry-j):0;
+          const wobble=wave?sin(distance*.17-wave.age*12)*(1.6-wave.age)*.09*radius:0;
+          ctx.fillStyle="#ffefc1c7";
+          ctx.fillRect(mx-r+sin(j*.41+time*2)*3+wobble,ry+j,r*2,1.91);
+        }
+        for(let i=0;i<3;i++) {
+          const {x,y,phase:t}=GardenPath.koi(i,time);
+          ctx.save(); ctx.translate(W*x,H*y);
+          if (wave?.fish===i) glow(ctx,0,0,unit*.16,"#fff6a9bc");
+          ctx.rotate(Math.atan2(-H*.18*sin(t),W*.21*cos(t)));
+          ctx.scale(unit*.066,unit*.066); ctx.globalAlpha=.78;
+          const color = ["#ffe196","#ef8152","#e8dbb9"][i];
+          fill(ctx,[[-.62,0],[-1.68,-.4+sin(t*12)*.24],[-1.43,0],[-1.68,.4+sin(t*12)*.24]],color);
+          for(const side of [-1,1]) oval(ctx,-.04,side*.34,.38,.14,color,-side*.45);
+          oval(ctx,0,0,1,.34,color); oval(ctx,.47,0,.3,.29,"#d45434");
+          oval(ctx,.76,-.17,.055,.05,"#272131"); ctx.restore();
+        }
+      }
+      if (wave) {
+        for(let i=0;i<3;i++) {
+          const r = (.02 + wave.age*.18 + i*.049)*Math.min(W,H);
+          ctx.beginPath(); ctx.ellipse(wave.x*W,wave.y*H,r,r*.42,0,0,tau);
+          ctx.lineWidth=2; ctx.strokeStyle="rgba(255,235,164,"+ (.82-wave.age*.5) +")"; ctx.stroke();
+        }
+      }
+      const edge = ctx.createRadialGradient(W*.5,H*.44,H*.1,W*.5,H*.5,Math.hypot(W,H)*.55);
+      edge.addColorStop(0,"transparent"); edge.addColorStop(1,"#050a1b82");
+      ctx.fillStyle=edge; ctx.fillRect(0,0,W,H);
+    };
+  }
+
+  function stroll528(origin, finish, ring) {
+    const canvas = $("stroll-scene"), ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return null;
+    const paint = paintGarden(canvas, ctx);
+    const { guide, target, move, clamp, span, end, place } = GardenPath;
+    const follow = $("stroll-follow"), water = $("stroll-water"), pad = $("stroll-pad");
+    const label = $("stroll-place"), help = $("stroll-help");
+    const quiet = REDUCED || Preferences.readingComfort;
+    const hint = window.matchMedia("(pointer: coarse)").matches ?
+      "左の円で歩く　景色をなぞって見回す" : "矢印かWASDで歩く　ドラッグで見回す";
+    const p = {x:0, z:-3.9, yaw:0, tilt:0, peek:false};
+    if (origin === "528-water_edge") Object.assign(p, { x:2.15, z:-1.35, yaw:-.09, tilt:-.12 });
+    if (origin === "528-island_bridge") Object.assign(p, { x:-.2, z:-2.75, yaw:-.1 });
+    if (origin === "528-far_shore") Object.assign(p, { z:end, yaw:Math.PI });
+    let frame=0, last=0, time=0, until=0, wave, stop, drag, stick, dx=0, dz=0, active=true;
+    const keys = new Set(), release = [];
+    function listen(node, name, fn) {
+      node.addEventListener(name, fn);
+      release.push(() => node.removeEventListener(name, fn));
+    }
+    function write(node, text) {
+      const value = tr(text);
+      if (node.textContent !== value) node.textContent = value;
+    }
+    function status() {
+      const bank = p.z>=span;
+      write(label, p.peek ? "水鏡" : place(p.z));
+      write(help, p.peek ? "鯉に触れると、一匹ずつ違う音" : hint);
+      write(follow, p.peek ? "顔を上げる" : stop ? "立ち止まる" : bank ? "橋へ戻る" : "Aidaについていく");
+      water.hidden = !!stop || p.z<0;
+      write(water, p.peek ? "水の下へ" : bank ? "星の停まる駅へ" : "池をのぞく");
+      pad.hidden = p.peek;
+    }
+    function wake() {
+      if (!active || document.hidden) return;
+      until = performance.now() + (quiet ? 0 : 2200);
+      if (!frame) { last=performance.now(); frame=requestAnimationFrame(tick); }
+    }
+    function tick(now) {
+      frame=0;
+      if (!active || document.hidden) return;
+      const dt=clamp((now-last)*.001,0,.09);
+      last=now;
+      if (stop) {
+        if (guide(p, stop, dt*2.55)) { stop=null; ring(); }
+      } else if (!p.peek && (keys.size || dx || dz)) {
+        p.yaw+=(keys.has("arrowright")-keys.has("arrowleft"))*dt*1.9;
+        const right=dx+keys.has("d")-keys.has("a");
+        const ahead=dz+(keys.has("w")||keys.has("arrowup"))-(keys.has("s")||keys.has("arrowdown"));
+        const stride=2.8*dt/Math.max(1,Math.hypot(right,ahead));
+        move(p,right*stride,ahead*stride);
+      }
+      status();
+      if (!quiet) {
+        time+=dt;
+        if(wave && (wave.age+=dt)>1.6) wave=null;
+      }
+      paint(p,time,wave);
+      // Let the last ripple settle, then retire the frame loop completely.
+      if (stop || keys.size || dx || dz || (!quiet && now<until)) frame=requestAnimationFrame(tick);
+    }
+    function resize() {
+      const w=canvas.clientWidth, h=canvas.clientHeight;
+      if (!w || !h) return;
+      const ratio=Math.min(2, window.devicePixelRatio||1, 1520/Math.max(w,h));
+      canvas.width=Math.round(w*ratio); canvas.height=Math.round(h*ratio);
+      wake();
+    }
+    function rest() {
+      dx=dz=0; stick=drag=stop=null; keys.clear();
+      pad.firstElementChild.style.transform="";
+      cancelAnimationFrame(frame); frame=0;
+      status();
+    }
+    function touchWater(x,y) {
+      const w=canvas.clientWidth, h=canvas.clientHeight;
+      const school=[0,1,2].map(i=>GardenPath.koi(i,time));
+      const fish=school.findIndex(k=>Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,Math.min(w,h)*.093));
+      wave={ x, y, age:0, fish };
+      ring(school[fish]?.hz); wake();
+    }
+    listen(follow,"click",()=>{
+      const walking=!!stop;
+      rest();
+      if(p.peek) { p.peek=false; wave=null; }
+      else if(!walking) {
+        stop=target(p);
+        if(quiet) { Object.assign(p,{x:0,z:stop,yaw:0,tilt:0}); stop=null; ring(); }
+      }
+      status(); wake();
+    });
+    listen(water,"click",()=>{
+      if (water.hidden) return;
+      if (p.peek || p.z>=span) return finish(p.peek ? "dive" : "station");
+      rest(); p.peek=true; status(); touchWater(.5,.46);
+    });
+    listen(window,"keydown",e=>{
+      if (e.key==="Escape") {
+        e.preventDefault();
+        if (!e.repeat) finish();
+        return;
+      }
+      if(p.peek || e.altKey || e.ctrlKey || e.metaKey) return;
+      const key=e.key.toLowerCase();
+      if(!["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"].includes(key)) return;
+      e.preventDefault(); stop=null; keys.add(key); wake();
+    });
+    listen(window,"keyup",e=>keys.delete(e.key.toLowerCase()));
+    function push(e) {
+      if(stick!==e.pointerId) return;
+      const rect=pad.getBoundingClientRect(), radius=rect.width*.32;
+      const a=e.clientX-rect.left-rect.width/2, b=e.clientY-rect.top-rect.height/2;
+      const length=Math.max(radius,Math.hypot(a,b));
+      dx=a/length; dz=-b/length;
+      pad.firstElementChild.style.transform="translate("+dx*radius+"px,"+(-dz*radius)+"px)";
+      wake();
+    }
+    listen(pad,"pointerdown",e=>{
+      if(stick!=null) return;
+      stop=null; stick=e.pointerId; pad.setPointerCapture(stick); push(e);
+    });
+    listen(pad,"pointermove",push);
+    listen(canvas,"pointerdown",e=>{
+      if (p.peek) {
+        const r=canvas.getBoundingClientRect();
+        return touchWater((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);
+      }
+      if(drag) return;
+      stop=null; drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:p.yaw,tilt:p.tilt};
+      canvas.setPointerCapture(e.pointerId); wake();
+    });
+    listen(canvas,"pointermove",e=>{
+      if(drag?.id!==e.pointerId) return;
+      p.yaw=drag.yaw+2.35*(drag.x-e.clientX)/canvas.clientWidth;
+      p.tilt=clamp(drag.tilt+(e.clientY-drag.y)/canvas.clientHeight,-.28,.31);
+      wake();
+    });
+    for(const event of ["pointerup","pointercancel","lostpointercapture"]) {
+      listen(canvas,event,e=>{
+        if(drag?.id!==e.pointerId) return;
+        const tap = event==="pointerup" && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7;
+        drag=null;
+        if(tap && p.hit && p.z<span) {
+          const r=canvas.getBoundingClientRect();
+          const x=(e.clientX-r.left)*canvas.width/r.width, y=(e.clientY-r.top)*canvas.height/r.height;
+          if(Math.hypot(x-p.hit.x,y-p.hit.y)<p.hit.r) follow.click();
+        }
+      });
+      listen(pad,event,e=>{
+        if(stick===e.pointerId){ stick=null; dx=dz=0; pad.firstElementChild.style.transform=""; }
+      });
+    }
+    listen(window,"resize",resize);
+    listen(window,"pagehide",rest);
+    listen(window,"blur",rest);
+    listen(document,"visibilitychange",()=>document.hidden ? rest() : resize());
+    status(); resize();
+    label.focus({preventScroll:true});
+    return () => {
+      active=false; rest();
+      for(const remove of release) remove();
+      canvas.width=canvas.height=1;
+    };
+  }
+
   // 地上は深度グラフの外。庭を見たり表紙・縁へ引き返すだけでは一歩も進めない。
   const Passage = (() => {
     const gardens = [
@@ -3728,6 +4286,49 @@
     const ride = $("path-ride"), grove = $("forest"), score = $("forest-score"), reflection = $("path-reflection");
     const keys = [$("tree-0"), $("tree-1"), $("tree-2")];
     const canBoard = [ride, grove, score, reflection, $("forest-sky"), $("forest-keys"), $("forest-notes"), $("forest-hint"), ...keys].every(Boolean);
+    const wander = $("path-wander"), stroll = $("stroll"), strollSound = $("stroll-sound");
+    const canWalk = !!($("stroll-scene")?.getContext && wander && stroll && strollSound && $("stroll-exit"));
+    let stopStroll, beforeStroll;
+    function exitStroll(destination) {
+      if (!beforeStroll) return;
+      stopStroll?.();
+      stopStroll = null;
+      stroll.hidden = true;
+      dialog.setAttribute("aria-labelledby", "passage-title");
+      const previous = beforeStroll;
+      beforeStroll = null;
+      if (destination === "station") {
+        inspecting = gardens.find(g => g.hz === 528);
+        show("visit", false, viewpoints.lastElementChild);
+        return visitStation();
+      }
+      if (destination === "dive") {
+        selected = gardens.find(g => g.hz === 528);
+        step = 6;
+        return show("walk");
+      }
+      show(previous.mode, false, previous.view);
+      wander.focus({ preventScroll: true });
+    }
+    if (canWalk) {
+      wander.onclick = () => {
+        if (!active() || wander.hidden || beforeStroll) return;
+        const view = mode === "visit" ? viewpoints.querySelector('[aria-current="true"]') : viewpoints.firstElementChild;
+        beforeStroll = { mode, view };
+        mode = dialog.dataset.mode = "stroll";
+        currentHz = 528;
+        dialog.scrollTop = 0;
+        dialog.setAttribute("aria-labelledby", "stroll-place");
+        stroll.hidden = false;
+        soundLabel();
+        try { stopStroll = stroll528(view.dataset.view, exitStroll, hz => play(null, false, hz)); }
+        catch (_) { stopStroll = null; }
+        if (!stopStroll) { exitStroll(); wander.disabled = true; return; }
+        play();
+      };
+      $("stroll-exit").onclick = () => exitStroll();
+      strollSound.onclick = () => sound.click();
+    }
     const names = ["雫", "風", "星"];
     let forest, gift;
     function closeForest() {
@@ -3880,6 +4481,10 @@
         Music.needsResume() ? "音を再開" : Preferences.sound ? "音あり" : "音なし");
       const audible = supported && Preferences.sound && Audio.volume > 0 && !Music.needsResume();
       sound.dataset.on = String(audible);
+      if (canWalk) {
+        strollSound.textContent = sound.textContent;
+        strollSound.disabled = sound.disabled;
+      }
       hear.disabled = !audible;
       if (forest || atWater()) {
         hear.disabled = !audible && (!forest?.notes.length || REDUCED || Preferences.readingComfort);
@@ -3889,7 +4494,7 @@
       hear.textContent = (audible ? "♪  " + tr("聴き直す") + "　" : "") + currentHz + " Hz";
     }
     function atWater() { return gift && mode === "walk" && step === 5; }
-    function play(sequence, strike = false) {
+    function play(sequence, strike = false, pitch = currentHz) {
       if (document.hidden || !dialog.open) return;
       const notes = forest && (Array.isArray(sequence) ? sequence : forest.notes);
       const overlap = strike && forest?.lastStrike;
@@ -3903,7 +4508,7 @@
         if (!Audio.on) Audio.start();
         if (notes?.length) Audio.forestSong(currentHz, notes, overlap);
         else if (atWater()) Audio.forestSong(gift.hz, gift.notes);
-        else Audio.chime(currentHz);
+        else Audio.chime(pitch);
       } catch (_) {
         // AudioContext が利用できないときも、絵と文字だけで最後まで進める。
         Audio.dispose();
@@ -3944,6 +4549,7 @@
       const parallel = stationOrigin.mode === "walk" && !bamboo;
       const tap = answer === "tap";
       mode = "station";
+      if (canWalk) wander.hidden = true;
       dialog.dataset.mode = mode;
       dialog.dataset.step = answer;
       viewpoints.hidden = touch.hidden = map.hidden = station.hidden = keepsake.hidden = true;
@@ -3985,6 +4591,7 @@
       frame.hidden = atlas;
       grid.hidden = !atlas;
       viewpoints.hidden = !visiting || scene.hz !== 528;
+      if (canWalk) wander.hidden = !(mode === "walk" && step === 0) && viewpoints.hidden;
       if (atlas) fillGrid();
       if (!atlas) {
         if (viewpoints.hidden) showPicture(visiting ? scene.hz : scene.art, tr(visiting ? scene.name : scene.alt));
@@ -4024,6 +4631,7 @@
     }
     function leave(dive = false) {
       if (!dialog.open) return;
+      if (beforeStroll) exitStroll();
       const destination = edge;
       closeForest();
       dialog.close();
@@ -4066,7 +4674,11 @@
       show("walk");
     }
     close.onclick = () => leave();
-    dialog.addEventListener("cancel", e => { e.preventDefault(); leave(); });
+    dialog.addEventListener("cancel", e => {
+      e.preventDefault();
+      if (beforeStroll && e.cancelable) exitStroll();
+      else leave();
+    });
     station.onclick = () => { if (active()) visitStation(); };
     map.onclick = () => forest ? visitStation(stationOrigin.answer) : show(mode === "map" ? "walk" : "map", false);
     go.onclick = touch.onclick = forward;
@@ -4266,7 +4878,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e73", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e74", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -4285,7 +4897,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e73", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e74", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -4395,7 +5007,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e73", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e74", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

@@ -21,13 +21,14 @@ function element() {
     addEventListener() {}, append() {}, focus() {}
   };
 }
-function harness(old = false) {
+function harness(old = false, missingCanvas = false) {
   const dom = new Map([...html.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => [id, element()]));
   const $ = id => dom.get(id);
   for (const [, view] of html.matchAll(/data-view="([\w-]+)"/g)) {
     $("path-views").appendChild({ ...element(), dataset: { view }, textContent: view });
   }
   if (old) dom.delete("path-views");
+  if (missingCanvas) $("stroll-scene").getContext = () => null;
   const notes = [], songs = [], state = {}, Audio = {
     forestSong(hz, song) { assert.ok(pitches.includes(hz)); songs.push(song); }, stopForest() {},
     on: false, playing: false, volume: 1, setGarden() {},
@@ -41,7 +42,7 @@ function harness(old = false) {
     performance: { now: () => time }, tr(s) { assert.ok(en[s], "missing translation: " + s); return s; },
     enter() { dives++; }, confirmThen() { dives++; }, descendAgain() {}
   };
-  const { walk, Forest } = vm.runInNewContext(passage + "\n({ walk: Passage, Forest })", context);
+  const { walk, Forest, GardenPath } = vm.runInNewContext(passage + "\n({ walk: Passage, Forest, GardenPath })", context);
   const click = control => {
     const button = typeof control === "string" ? $("path-" + control) : control;
     assert.ok(!button.hidden && !button.disabled);
@@ -49,7 +50,7 @@ function harness(old = false) {
     button.onclick();
     assets.add($("path-art").src);
   };
-  return { $, click, walk, Forest, Audio, state, notes, songs, get dives() { return dives; } };
+  return { $, click, walk, Forest, GardenPath, Audio, state, notes, songs, get dives() { return dives; } };
 }
 
 assert.equal(harness(true).walk, null, "a legacy title must still load");
@@ -178,3 +179,46 @@ for (const teach of [true, false]) {
   assert.equal(h.dives, 0);
 }
 console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rewind, reflection, cancel)");
+
+{
+  const h = harness(false, true);
+  h.walk.open();
+  h.click("wander");
+  assert(h.$("path-wander").disabled);
+  assert(h.$("stroll").hidden);
+  h.click("go");
+  assert.equal(h.$("passage").dataset.step, "1", "the illustrated path still works without a canvas");
+  assert.deepEqual(h.state, {});
+}
+{
+  const { move, guide, target, height, place, span, middle, end, koi } = harness().GardenPath;
+  const p = { x: 3, z: -.1, yaw: 0, tilt: 0 };
+  move(p, 0, .2);
+  assert.equal(p.z, 0, "water blocks walking");
+  move(p, -3, 0);
+  move(p, 0, .2);
+  move(p, 2, 0);
+  assert(p.x < 1 && p.z > 0, "stay within the sides of the bridge");
+  assert(height(middle) > height(0) && Math.abs(height(0) - height(span)) < 1e-6);
+  for (const x of [-4.2, 0, 4.2]) {
+    for (const z of [-5, 0, span, 13]) {
+      const camera = { x, z, yaw: 3.8, tilt: -.23 };
+      for (const stop of [middle, end, middle]) {
+        assert.equal(target(camera), stop);
+        let done = false;
+        for (let i = 0; i < 380 && !done; i++) {
+          done = guide(camera, stop, .05);
+          if (camera.z > 0 && camera.z < span) assert(Math.abs(camera.x) <= .97);
+        }
+        assert(done && camera.z === stop && camera.x === 0);
+        assert(en[place(stop)]);
+      }
+    }
+  }
+  assert.deepEqual([0,1,2].map(i => koi(i,0).hz), [528,417,639]);
+  for (const id of ["path-wander", "stroll-exit"]) {
+    const name = html.match(new RegExp('id="' + id + '"[^>]*>([^<]+)'))[1];
+    assert(en[name]);
+  }
+}
+console.log("528 stroll smoke PASS (banks, deck, guide, three koi, canvas fallback)");
