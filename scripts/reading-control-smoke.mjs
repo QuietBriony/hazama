@@ -102,6 +102,26 @@ function harness(reduced = false) {
   return { context, state, scene, button, choices, advance, get saves() { return saves; } };
 }
 
+// The garden line is a one-time addition, never a change to the authored node.
+{
+  const h = harness(true), direct = harness(true);
+  const original = JSON.stringify(h.context.DATA.nodes.zero);
+  const carried = { hz: 528, echo: "two pine needles" };
+  h.state.fromGarden = carried;
+  h.context.renderNode("zero"); h.advance(60000);
+  direct.context.renderNode("zero"); direct.advance(60000);
+  assert.ok(h.scene.textContent.startsWith(carried.echo));
+  assert.equal(h.scene.textContent.slice(carried.echo.length), direct.scene.textContent);
+  for (const key of ["steps","cycle","rank","attunement","returnPaths"]) assert.equal(h.state[key], direct.state[key]);
+  assert.equal(h.state.fromGarden, null);
+  assert.equal(h.state.garden, carried);
+  h.context.renderNode("zero"); h.advance(60000);
+  assert.equal(h.state.garden, null);
+  assert.equal(h.state.cycle, 1);
+  assert.ok(!h.scene.textContent.includes(carried.echo));
+  assert.equal(JSON.stringify(h.context.DATA.nodes.zero), original);
+}
+
 // A completed echo can span several screens. The reading button must only move
 // its viewport, including after reaching the last line or changing text size.
 {

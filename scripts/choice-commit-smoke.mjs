@@ -79,7 +79,8 @@ function harness(reduced = false, dialogMode = "native") {
     Follow: { stick() {} }, worldSeed: () => 1, hashStr: () => 2, mulberry32: () => () => 0.5,
     echoOnboarded: true, echoOnboardPending: false,
     choose: (choice) => actions.push(choice.t), echoResolve: (_node, _id, truth) => actions.push(truth),
-    descendAgain: () => actions.push("descend"), forgetAll: () => actions.push("forget"), EdgeCard: { share() {} }
+    descendAgain: () => actions.push("descend"), forgetAll: () => actions.push("forget"), EdgeCard: { share() {} },
+    Passage: { open: ({attuned}) => actions.push(attuned ? "moon" : "garden") }
   });
   vm.runInContext(localeSource + "\n" + renderers + "\n" + forgetGuard, context);
   const node = { choices: [
@@ -284,6 +285,16 @@ assert.ok(edgeButtons.every((button) => button.disabled), "edge: no action befor
 appearance.advance(1);
 assert.ok(edgeButtons.every((button) => !button.disabled), "edge: both controls enable together at 760ms");
 assert.equal(appearance.document.activeElement, edgeButtons[0], "edge: focus lands when the full decision is available");
+
+const walking = harness(), edgeWithGarden = walking.render("edge");
+const returnToGarden = walking.choicesEl.querySelector(".path-return");
+walking.advance(759); returnToGarden.click();
+assert.deepEqual(walking.actions, [], "garden waits for the ending controls");
+walking.advance(1); returnToGarden.click();
+assert.deepEqual(walking.actions, ["garden"], "viewing the garden commits no ending action");
+assert.ok(edgeWithGarden.every(button => !button.disabled));
+edgeWithGarden[0].click(); returnToGarden.click(); walking.advance(140);
+assert.deepEqual(walking.actions, ["garden", "descend"], "no reopening during a committed descent");
 
 const edgeCommit = harness(), committedButtons = edgeCommit.render("edge");
 edgeCommit.advance(759); committedButtons[0].click();

@@ -220,4 +220,36 @@ reduced.audio.pulseOnce(1);
 assert.equal(reduced.contexts[0].oscillators.length, 1, "static keeps the explicit pulse without the old scale accent");
 reduced.audio.dispose();
 
+// Ground and underground must share a single context and the same mute/visibility gate.
+const courtyard = createHarness();
+const engine = courtyard.audio;
+engine.setGarden(true);
+assert.equal(engine.chime(528), false, "no sound before a gesture");
+assert.equal(courtyard.contexts.length, 0);
+await engine.start();
+const gardenContext = courtyard.contexts[0];
+assert.equal(courtyard.timers.size, 0, "no heartbeat above ground");
+assert.equal(engine.chime(440), false, "only authored pitches");
+for (const hz of [174,285,396,417,528,639,741,852,963]) {
+  assert.ok(engine.chime(hz));
+  const tone = gardenContext.oscillators.at(-1);
+  assert.equal(tone.frequency.value, hz);
+  assert.equal(tone.connections[0].connections[0], gardenContext.compressors[0]);
+}
+engine.setVolume(0);
+assert.equal(engine.transientCount, 0);
+assert.equal(engine.chime(396), false);
+engine.setVolume(.5);
+engine.toggle();
+assert.equal(engine.chime(528), false);
+await engine.toggle();
+courtyard.document.hidden = true;
+assert.equal(engine.chime(528), false);
+courtyard.document.hidden = false;
+engine.setGarden(false);
+assert.equal(engine.chime(852), false);
+assert.equal(courtyard.timers.size, 1, "underground pulse resumes once");
+assert.equal(courtyard.contexts.length, 1);
+engine.dispose();
+
 console.log("audio-governor smoke PASS");

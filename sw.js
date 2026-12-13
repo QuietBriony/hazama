@@ -9,7 +9,7 @@
    - E57: 取り残した optional precache は SW 再起動後の最初の fetch で一回だけ再走（waitUntil で延命）。
 ========================================================= */
 
-const VERSION = "hazama-pwa-e71";
+const VERSION = "hazama-pwa-e72.1";
 const RELEASE = VERSION.replace("hazama-pwa-", "");
 const CACHE_PREFIX = "hazama-pwa-";
 const STATIC_CACHE = `${VERSION}-static`;
@@ -31,6 +31,10 @@ const CORE_PRECACHE_URLS = [
 ];
 
 const OPTIONAL_PRECACHE_URLS = [
+  // The passage can still be read if a picture is missing offline.
+  ...["listen", "pool", "through", "span", "answer", "afterglow",
+      174, 285, 396, 417, 528, 639, 741, 852, 963, "528-water_edge", "528-island_bridge",
+      "528-far_shore"].map(id => "assets/gardens/" + id + ".webp"),
   `locales/en.json?v=${RELEASE}`,
   "lp.html",
   "icons/icon-96.png",
