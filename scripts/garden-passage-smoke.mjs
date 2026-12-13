@@ -21,7 +21,7 @@ function element() {
     addEventListener() {}, append() {}, focus() {}, click() { if (!this.disabled) this.onclick(); }
   };
 }
-function harness(old = false, missingCanvas = false) {
+function harness(old = false, missingCanvas = false, canWalk = false) {
   const dom = new Map([...html.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => [id, element()]));
   const $ = id => dom.get(id);
   for (const [, view] of html.matchAll(/data-view="([\w-]+)"/g)) {
@@ -35,9 +35,10 @@ function harness(old = false, missingCanvas = false) {
     start() { this.on = this.playing = true; }, toggle() { this.playing = !this.playing; },
     dispose() { this.on = this.playing = false; }, chime(hz) { notes.push(hz); }
   };
-  let time = 0, dives = 0;
+  let time = 0, dives = 0, walks = 0;
   const context = {
-    $, state, Audio, Preferences: { sound: true }, REDUCED: true, REDUCED_UNLOCK_MS: 300, entered: false,
+    $, state, Audio, Preferences: { sound: true, canWalk }, REDUCED: true, REDUCED_UNLOCK_MS: 300, entered: false,
+    DepthWalk: { begin() { walks++; } },
     window: { ...element(), AudioContext: true }, document: { ...element(), createElement: element },
     performance: { now: () => time }, tr(s) { assert.ok(en[s], "missing translation: " + s); return s; },
     enter() { dives++; }, confirmThen() { dives++; }, descendAgain() {}
@@ -50,10 +51,39 @@ function harness(old = false, missingCanvas = false) {
     button.onclick();
     assets.add($("path-art").src);
   };
-  return { $, click, walk, Forest, GardenPath, Inlet, Audio, state, notes, songs, get dives() { return dives; } };
+  return { $, click, walk, Forest, GardenPath, Inlet, Audio, state, notes, songs,
+    get dives() { return dives; }, get walks() { return walks; } };
 }
 
 assert.equal(harness(true).walk, null, "a legacy title must still load");
+// Both routes leave the very same waterline with exactly the same gift.
+for (const route of ["go","read"]) {
+  const h = harness(false,false,true);
+  h.walk.open();
+  for (let i=0;i<6;i++) {
+    assert.ok(h.$("path-read").hidden);
+    h.click("go");
+  }
+  assert.equal(h.$("path-go").textContent, "地下を歩く");
+  assert.equal(h.$("path-read").hidden, false);
+  h.click("map");
+  assert.equal(h.$("path-read").hidden, true);
+  h.click("map");
+  h.click(route);
+  assert.equal(h.dives, 1);
+  assert.equal(h.walks, Number(route==="go"));
+  assert.equal(h.state.fromGarden.hz, 396);
+}
+for (const whale of [null, { hz:528, stones:[] }]) {
+  const h = harness(false,true,true);
+  h.state.whale=whale;
+  h.walk.open({attuned:true});
+  assert.equal(h.$("path-wander").hidden, !whale);
+  assert.equal(h.$("path-keepsake").textContent.includes("鯨"), !!whale);
+  h.click("back");
+  assert.equal(h.dives, 1);
+  assert.equal(h.walks, 1);
+}
 const lines = new Set();
 for (const [i, pitch] of pitches.entries()) {
   const h = harness(), { $, click, walk, state, notes } = h;
