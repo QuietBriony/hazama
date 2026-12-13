@@ -36,8 +36,9 @@ class FakeOscillator extends FakeNode {
     this.started = false;
     this.stopped = false;
   }
-  start() { this.started = true; }
-  stop() { this.stopped = true; }
+  start(at) { this.started = true; this.startAt = at; }
+  stop(at) { this.stopped = true; this.stopAt = at; }
+  addEventListener(event,fn) { if (event==="ended") this.end=fn; }
 }
 
 class FakeFilter extends FakeNode {
@@ -262,5 +263,73 @@ assert.equal(engine.chime(852), false);
 assert.equal(courtyard.timers.size, 1, "underground pulse resumes once");
 assert.equal(courtyard.contexts.length, 1);
 engine.dispose();
+
+// Compare the actual first drop from a canal, including every oscillator
+// start. Three hearings must never enter the three-note whale branch.
+const single = vm.runInNewContext(slice.match(/    function phrase\(stones\) \{[\s\S]*?\n    \}/)[0] +
+  '\nphrase([{tree:0, answer:"water"}])');
+const calls = list => list.map(o => [o.type,o.frequency.value,Math.round(o.startAt*1000),Math.round((o.stopAt-o.startAt)*1000)]);
+for (const coarse of [false,true]) {
+  const h = createHarness({coarse}), a = h.audio, original = a.circuitState, results = [];
+  assert.deepEqual(Array.from(a.sampleGaps()),[64,14,-78]);
+  assert.equal(h.contexts.length,0,"a preview does not start audio by itself");
+  for (const varying of [false,true,true,false]) {
+    assert.ok(await a.playSample(single,varying,value=>results.push(value)));
+    const ctx = h.contexts.at(-1);
+    const expected = (varying ? [624,574,482] : [560,560,560]).flatMap((ms,i) => [
+      ["sine",264,25+i*1800,1700],["triangle",132,25+i*1800+ms,1700]
+    ]);
+    assert.deepEqual(calls(ctx.oscillators),expected);
+    assert.ok(ctx.oscillators.every(o=>o.connections[0].connections[0]===ctx.compressors[0]));
+    assert.equal(h.timers.size,0);
+    assert.equal(a.circuitState,original);
+    assert.equal(a.on,false);
+    assert.equal(a.transientCount,6);
+    ctx.oscillators.at(-1).end();
+    assert.equal(a.transientCount,0);
+    assert.equal(ctx.state,"closed");
+  }
+  assert.deepEqual(results,[true,true,true,true]);
+  a.setCircuitEnabled(false);
+  assert.deepEqual(Array.from(a.sampleGaps()),[0,0,0]);
+  assert.equal(await a.playSample(single,true),false);
+  a.setVolume(0);
+  assert.equal(await a.playSample(single,false),false);
+  a.setVolume(.3);
+  h.document.hidden=true;
+  assert.equal(await a.playSample(single,false),false);
+  h.document.hidden=false;
+  a.setGarden(true);
+  assert.equal(await a.playSample(single,false),false);
+  assert.equal(h.contexts.length,4);
+  a.setGarden(false);
+  a.setCircuitEnabled(true);
+  await a.start();
+  assert.equal(await a.playSample(single,true),false);
+  assert.ok(a.soundLake(528,single));
+  const ctx=h.contexts.at(-1);
+  assert.deepEqual(calls(ctx.oscillators.slice(-2)),[["sine",264,20,1700],["triangle",132,580,1700]]);
+  assert.equal(a.on,true,"the audition cannot replace the game");
+  a.dispose();
+}
+{
+  const h=createHarness({reduced:true});
+  assert.equal(await h.audio.playSample(single,true),false);
+  assert.deepEqual(Array.from(h.audio.sampleGaps()),[0,0,0]);
+  assert.equal(h.contexts.length,0);
+}
+{
+  const h=createHarness({resume:"deferred"});
+  const first=h.audio.playSample(single,true);
+  const second=h.audio.playSample(single,false);
+  h.pendingResumes[1]();
+  assert.ok(await second);
+  h.pendingResumes[0]();
+  assert.equal(await first,false,"a late first tap cannot interrupt the second");
+  assert.equal(h.contexts[0].oscillators.length,0);
+  h.audio.stopSample();
+  assert.equal(h.contexts[1].state,"closed");
+  assert.equal(h.audio.transientCount,0);
+}
 
 console.log("audio-governor smoke PASS");

@@ -15,7 +15,7 @@ assert.ok(forgetGuard, "production forget confirmation must be available");
 const unlockMs = Number(source.match(/const REDUCED_UNLOCK_MS = (\d+);/)?.[1]);
 const deepLock = Number(source.match(/const DEEP_LOCK = (\d+);/)?.[1]);
 assert.ok(Number.isFinite(unlockMs) && Number.isFinite(deepLock), "production unlock/deep-lock constants must be extractable");
-const names = ["crossroadsSign", "nextNightHint", "takesCycleDetour", "renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
+const names = ["recognitionAfter", "crossroadsSign", "nextNightHint", "takesCycleDetour", "renderChoices", "confirmThen", "renderEchoChoices", "renderEdgeChoices"];
 const junctions = source.match(/const JUNCTIONS = new Set\((\[[^\]]+\])\)/)[1];
 const renderers = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
@@ -48,7 +48,8 @@ function harness(reduced = false, dialogMode = "native") {
       ]);
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-    setAttribute() {}
+    setAttribute(name,value) { (this.attrs ||= {})[name]=String(value); }
+    getAttribute(name) { return this.attrs?.[name] ?? null; }
     addEventListener(event, fn, options) { this.listeners.set(event, { fn, once: options?.once }); }
     emit(event) { this.listeners.get(event)?.fn(); }
     showModal() { this.open = true; this.opens = (this.opens || 0) + 1; }
@@ -73,7 +74,7 @@ function harness(reduced = false, dialogMode = "native") {
     englishCatalog, DATA: game,
     window: { setTimeout(fn, delay = 0) { timers.set(++nextTimer, { fn, at: now + delay }); return nextTimer; } },
     state: { id: "B", cycle: 0, maxSink: 0, attunement: 0, observer: 1, returnPaths: 5, visits: { B: 1 }, legacy: { detoursSeen: [] } },
-    JUNCTIONS: new Set(JSON.parse(junctions)), ATTUNE: { omegaThreshold: 6 }, CHOICE_VARIA: {}, ECHO_BANK: { B: "seen", C: "unseen", D: "unseen too" },
+    JUNCTIONS: new Set(JSON.parse(junctions)), ATTUNE: vm.runInNewContext("("+source.match(/const ATTUNE = (\{[^;]+\});/)[1]+")"), CHOICE_VARIA: {}, ECHO_BANK: { B: "seen", C: "unseen", D: "unseen too" },
     isAttuned: () => false, orderedChoices: (node) => node.choices,
     onboardHint() {}, attuneGlossHint() {}, setBusy() {}, queueA11yState() {},
     Follow: { stick() {} }, worldSeed: () => 1, hashStr: () => 2, mulberry32: () => () => 0.5,
@@ -105,6 +106,35 @@ function harness(reduced = false, dialogMode = "native") {
     now = end;
   }
   return { context, choicesEl, document, dialog, actions, node, render, advance };
+}
+
+// The walk reads the same button as the story, including no-cost junctions,
+// observer 9 (a blocked retreat), the last path and both recognition bounds.
+const effectSource=source.match(/    function consequence\(button,index\) \{[\s\S]*?\n    \}/)[0];
+for (const language of ["ja","en"]) {
+  for (const [id,i,paths,observer,attunement,expected] of [
+    ["zero",0,5,1,0,"keep"], ["zero",1,5,1,0,"spend"],
+    ["C",2,1,deepLock-1,3,"spend"], ["C",2,1,deepLock,3,"locked"],
+    ["C",2,0,deepLock,3,"empty"], ["A",0,5,2,0,"spend"], ["A",1,4,2,3,"keep"],
+    ["B_soma",0,1,3,99,"spend"], ["B_soma",0,0,3,0,"empty"]
+  ]) {
+    const h=harness(true);
+    Object.assign(h.context.state,{id,returnPaths:paths,observer,attunement});
+    h.context.room={id};
+    h.node.choices=game.nodes[id].choices;
+    if(language==="en")vm.runInContext("Locale.install(englishCatalog); Locale.select('en');",h.context);
+    const button=h.render("normal")[i];
+    assert.equal(button.getAttribute("data-ways"),expected);
+    const preview=vm.runInContext(effectSource+"\nconsequence",h.context)(button,i);
+    if(expected==="spend")assert(preview.includes(paths+" → "+(paths-1)),preview);
+    else assert(!preview.includes("→"),preview);
+    if(expected==="locked")assert.match(preview,/深さ|Too deep/);
+    if(expected==="empty")assert.match(preview,/尽きた|No ways/);
+    assert.equal(preview.includes("+1"),i===0 && id!=="zero" && attunement!==99);
+    assert(!preview.includes("−1"));
+    assert.equal(h.context.state.returnPaths,paths);
+    assert.equal(h.context.state.attunement,attunement);
+  }
 }
 
 // The cover's promise takes precedence over the usual repeat-visit variations.
@@ -171,6 +201,11 @@ for (const current of ["J", "J_soma", "N_soma", "H_reso", "S_reso", "E_casc", "S
     const correct = labels.indexOf("『" + bank[current] + "』");
     assert.ok(correct >= 0, "this descent takes precedence over older memories");
     assert.equal(new Set(labels).size, 4);
+    for (const button of buttons.slice(0,-1)) {
+      const key=button.getAttribute("data-fragment");
+      assert.equal(button.querySelector(".lead").textContent,"『"+bank[key]+"』","keep the title on the shuffled scene");
+    }
+    assert.equal(buttons.at(-1).getAttribute("data-fragment"),null);
     for (const past of ["A", "B", "det_bedrock"]) assert.ok(!labels.includes("『" + bank[past] + "』"));
     const target = result === null ? 3 : result ? correct : (correct + 1) % 3;
     buttons[target].click();
@@ -288,6 +323,8 @@ assert.equal(appearance.document.activeElement, edgeButtons[0], "edge: focus lan
 
 const walking = harness(), edgeWithGarden = walking.render("edge");
 const returnToGarden = walking.choicesEl.querySelector(".path-return");
+assert.equal(walking.choicesEl.children[1],returnToGarden,"both ways to continue precede erasure");
+assert.ok(walking.choicesEl.querySelector(".hz-edge-tools").contains(edgeWithGarden[1]));
 walking.advance(759); returnToGarden.click();
 assert.deepEqual(walking.actions, [], "garden waits for the ending controls");
 walking.advance(1); returnToGarden.click();

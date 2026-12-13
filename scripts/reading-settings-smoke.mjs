@@ -14,9 +14,24 @@ function harness(reduced = false) {
   let finishCount = 0;
   class Element {
     constructor() { this.listeners = new Map(); this.value = ""; this.checked = false; this.open = false; this.isConnected = true; }
-    addEventListener(type, fn) { this.listeners.set(type, fn); }
-    emit(type) { this.listeners.get(type)?.(); }
+    addEventListener(type, fn, options) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type).add({fn, once:options?.once});
+    }
+    emit(type) {
+      const list=this.listeners.get(type);
+      for(const listener of Array.from(list || [])){
+        if(listener.once)list.delete(listener);
+        listener.fn();
+      }
+    }
     setAttribute(key, value) { this[key] = value; }
+    toggleAttribute(key, value) { this[key] = value; }
+    removeAttribute(key) { delete this[key]; }
+    querySelector(key) { return this[key] ||= new Element(); }
+    scrollIntoView() {}
+    click() { if(!this.disabled)this.emit("click"); }
+    close() { this.open=false;this.emit("close"); }
     showModal() { this.open = true; calls.push("modal"); }
     focus() { this.focused = true; }
   }
@@ -119,4 +134,49 @@ assert.equal(harness().context.Preferences.readingComfort, false, "a new session
 const refresh = harness();
 refresh.$("settings-refresh").emit("click");
 assert.deepEqual(refresh.calls, ["reload"], "explicit refresh reloads without erasing memory or starting audio");
-console.log("reading-settings smoke PASS (session-only reading focus, bounds, modal focus, no surprise audio, volume/mute sync, reduced motion)");
+// Exercise the real blind-pair and settings flows independently of the
+// oscillator tests. A late callback from an interrupted clip is not a vote.
+const listen = source.match(/  function setupListening\(\) \{[\s\S]*?\n  \}/)?.[0];
+assert.ok(listen);
+for(const side of [0,1]){
+  const { $, context, audio, document }=harness();
+  const clips=[];
+  Object.assign(context.window,{
+    crypto:{getRandomValues:() => [side]}, setTimeout(){}, clearTimeout(){}
+  });
+  context.window.location.hash="#listen";
+  context.Inlet={phrase:()=>[{at:0},{at:.56}]};
+  Object.assign(audio,{
+    available:true, sampleGaps:()=>[64,14,-78], stopSample(){},
+    playSample(notes,variable,end){clips.push({variable,end});return true;}
+  });
+  vm.runInContext(listen+"\nsetupListening();",context);
+  const a=$("listen-a"), b=$("listen-b"), reveal=$("listen-reveal");
+  assert.ok($("listening").open && reveal.disabled && !clips.length);
+  assert.ok(a.small.hidden && b.small.hidden && $("listen-answer").hidden);
+  a.click();
+  document.hidden=true;document.emit("visibilitychange");document.hidden=false;
+  b.click();clips[0].end(true);clips[1].end(true);
+  assert.equal(reveal.disabled,true,"the hidden clip did not count");
+  a.click();clips[2].end(true);
+  assert.deepEqual(clips.map(c=>c.variable),[side===0,side===1,side===0]);
+  assert.ok(!reveal.disabled && a.small.hidden && b.small.hidden);
+  reveal.click();
+  assert.equal([a,b][side].small.textContent,"ハエの回路");
+  assert.equal([a,b][1-side].small.textContent,"固定");
+  reveal.click();
+  assert.ok(reveal.disabled && a.small.hidden && b.small.hidden && $("listen-answer").hidden);
+  $("listen-close").click();
+  audio.volume=0;
+  $("listen-gate").click();
+  assert.ok(a.disabled && b.disabled && !$("listen-settings").hidden);
+  $("listen-settings").click();
+  $("settings-volume").value="40";$("settings-volume").emit("input");
+  $("settings-dialog").close();
+  assert.ok($("listening").open && !a.disabled && !b.disabled);
+  assert.equal(clips.length,3,"returning from settings is silent");
+  $("listen-close").click();
+  $("settings-gate").click();$("settings-dialog").close();
+  assert.ok(!$("listening").open,"only return from settings once");
+}
+console.log("reading-settings smoke PASS (reading focus, bounds, modal focus, silent blind pairs, volume/mute sync, reduced motion)");

@@ -84,6 +84,11 @@ for (const [id, node] of Object.entries(nodes)) {
 for (const [id, count] of [["A",3],["A",4],["Q",4],["Z",4],["Omega",3]]) inspect(plan(id,count,2));
 assert.equal(forms.size,5);
 assert.deepEqual([...memories].sort(),Object.keys(echoes).sort());
+assert.deepEqual(Object.keys(world.memoryNames).sort(),Object.keys(echoes).sort());
+for(const names of [Object.values(world.memoryNames),Object.values(world.memoryNames).map(name=>en[name])]) {
+  assert.ok(names.every(Boolean));
+  assert.equal(new Set(names).size,names.length,"each fragment has its own short name");
+}
 // A frame can end a fraction of a step past a corner. The remaining
 // distance is too small to move, but that is not a collision.
 const guide = vm.runInNewContext([
@@ -115,6 +120,42 @@ for(const id of Object.keys(nodes)) {
   }
 }
 const start=plan("zero",2,1);
+// Walk the shipped routes. A tap on the star used to take the drop first
+// because the path crosses its centre. Free walking must still sound the drop.
+const collectRoute=vm.runInNewContext([
+  "(room,route,tones)=>{",
+  extract(/    function place\(\)\s*\{[\s\S]*?\n    \}/),
+  extract(/    function advance\(x,y\) \{[\s\S]*?\n    \}/),
+  extract(/    function follow\(distance\) \{[\s\S]*?\n    \}/),
+  extract(/    function collect\(i\) \{[\s\S]*?\n    \}/),
+  extract(/    function callWhale\(first\) \{[\s\S]*?\n    \}/),
+  `const state={},hunt={tones,found:[],hz:528},player={...room.spawn,stride:0},clock=0;
+   let call,stops,target,near=-1,notice;
+   function still(){return true;}
+   function finishWalk(){target=null;}
+   function play(){} function wake(){} function speak(){} function tune(){} function describe(){}
+   function toneTitle(){return "";} function tr(s){return s;}
+   for(const [kind,i] of route){
+     const end=kind==="gate"?room.gates[i]:room.wells[i];
+     target={kind,i};
+     stops=Hollow.route(room,player,end);
+     follow(70);
+   }
+   return state;
+  }`
+].join("\n"),{Hollow:world,Math});
+const visitNotes=(indices,trees=[0,1,2])=>collectRoute(start,
+  [...indices.map(i=>["well",i]),["gate",1]],trees.map((tree,i)=>({tree,i})));
+assert.deepEqual(Object.keys(visitNotes([])),[],"going straight to a gate is a valid silent trip");
+assert.equal(collectRoute(start,[["floor",0]],[{tree:0}]).ripples.stones.length,1);
+for (const order of [[0],[1],[2],[2,0],[0,2],[1,2],[2,1],[1,0],[0,1],[2,0,1]]) {
+  const state=visitNotes([...order,order[0]]);
+  const full=order.length===3;
+  assert.equal(!!state.whale,full);
+  assert.equal(!!state.ripples,!full);
+  assert.deepEqual(Array.from((state.whale||state.ripples).stones,s=>s.i),order);
+}
+assert.deepEqual(Array.from(visitNotes([1,0],[2,2,1]).ripples.stones,s=>s.tree),[2,2]);
 const blocked=move(start,start.spawn,0,9);
 assert.ok(blocked.y < start.spawn.y+start.spawn.r && blocked.y > start.spawn.y);
 console.log("hollow smoke PASS ("+Object.keys(nodes).length+" rooms, "+styles.size+" palettes, "+

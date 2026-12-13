@@ -3,27 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Hazama 狭間 — 没入の降下対話</title>
-  <meta name="description" content="沈むほど、戻り道は細くなる。どう読むかで降りる幹が分かれ、周回するほど新しい降り方が開く。認識を満たした者だけがΩを賭けて勝ち取る——没入の降下対話。" />
+  <title>Hazama 狭間 — 月の庭と水の都</title>
+  <meta name="description" content="月の石橋から池をのぞくと、水の都へ続く道がある。門を選び、地下で拾った音を庭に持ち帰る小さな探索ゲーム。" />
   <meta name="theme-color" content="#04060b" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <!-- リンク共有プレビュー（OG / Twitter）。絶対URL＝本番 Pages を指す。 -->
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Hazama 狭間 — 没入の降下対話" />
-  <meta property="og:description" content="沈むほど、戻り道は細くなる。どう読むかで降りる幹が分かれ、周回するほど新しい降り方が開く——没入の降下対話。" />
+  <meta property="og:title" content="Hazama 狭間 — 月の庭と水の都" />
+  <meta property="og:description" content="月の石橋から池をのぞくと、水の都へ続く道がある。門を選び、地下で拾った音を庭に持ち帰る小さな探索ゲーム。" />
   <meta property="og:url" content="https://quietbriony.github.io/hazama/lp.html" />
   <meta property="og:image" content="https://quietbriony.github.io/hazama/assets/og-card.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="奈落の縁に立つフードの人影と、遠くの小さなランタンの灯" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Hazama 狭間 — 没入の降下対話" />
-  <meta name="twitter:description" content="沈むほど、戻り道は細くなる——没入の降下対話。" />
+  <meta name="twitter:title" content="Hazama 狭間 — 月の庭と水の都" />
+  <meta name="twitter:description" content="月の石橋から池をのぞくと、水の都へ続く道がある。門を選び、地下で拾った音を庭に持ち帰る小さな探索ゲーム。" />
   <meta name="twitter:image" content="https://quietbriony.github.io/hazama/assets/og-card.jpg" />
   <meta name="twitter:image:alt" content="奈落の縁に立つフードの人影と、遠くの小さなランタンの灯" />
   <style>
     :root {
-      --bg: #04060b; --ink: #c8d2dc; --ink-dim: #6b7682; --ink-faint: #3a424c;
+      --bg: #04060b; --ink: #c8d2dc; --ink-dim: #9daebb; --ink-faint: #8496a8;
       --accent: #7fb6c4; --warn: #c46b5a; --line: rgba(127,182,196,0.22);
       --core: 159,208,219;            /* 核グロー（EdgeCard と同色） */
     }
@@ -60,7 +60,7 @@
     main {
       position: relative; z-index: 2;
       flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
-      width: 100%; max-width: 680px; margin: 0 auto; padding: 12vh 24px 8vh;
+      width: 100%; max-width: 680px; margin: 0 auto; padding: clamp(3rem, 10svh, 8rem) 20px 1.4rem;
       text-align: center;
     }
     .mark {
@@ -70,15 +70,15 @@
       text-shadow: 0 0 26px rgba(var(--core), 0.18);
     }
     .kanji { display: block; font-size: 0.42em; letter-spacing: 0.5em; text-indent: 0.5em; color: var(--accent); margin-top: 0.7em; opacity: 0.9; }
-    .tag { color: var(--ink-dim); font-size: clamp(0.95rem, 3.6vw, 1.12rem); margin: 1.8em 0 0; letter-spacing: 0.06em; }
-    .lede { margin: 3.2em 0 0; max-width: 34em; }
-    .lede p { margin: 0 0 1.5em; color: #aeb9c4; font-size: clamp(0.92rem, 3.4vw, 1.02rem); }
-    .lede .cold { color: var(--ink-dim); }
-    .axes { display: flex; flex-wrap: wrap; gap: 0.5em 0.9em; justify-content: center; margin: 0.4em 0 0; }
-    .axes span { font-size: 0.82rem; color: var(--accent); opacity: 0.82; border: 1px solid var(--line); border-radius: 2px; padding: 0.18em 0.7em; letter-spacing: 0.08em; }
+    .tag { color: var(--ink); font-size: clamp(1rem, 3.6vw, 1.16rem); margin: 1.8em 0 0; letter-spacing: 0.04em; }
+    .lede { margin: 2.4em 0 0; max-width: 34em; text-wrap: pretty; }
+    .lede p { margin: 0 0 1.1em; color: #aeb9c4; font-size: clamp(0.94rem, 3.4vw, 1.02rem); }
+    .lede span { display: inline-block; }
+    .listen { display: inline-flex; align-items: center; min-height: 48px; margin-top: 0.55em; color: var(--accent); text-underline-offset: 0.36em; }
+    .listen:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     .enter {
-      display: inline-block; margin: 3.4em 0 0; padding: 0.95em 3.2em;
-      color: var(--ink); text-decoration: none; font-size: 1.06rem; letter-spacing: 0.34em; text-indent: 0.34em;
+      display: inline-block; margin: 1.7em 0 0; padding: 0.95em 2.8em;
+      color: var(--ink); text-decoration: none; font-size: 1.06rem; letter-spacing: 0.2em; text-indent: 0.2em;
       border: 1px solid rgba(var(--core), 0.42); border-radius: 2px; background: rgba(127,182,196,0.04);
       transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease; position: relative;
     }
@@ -87,17 +87,13 @@
       box-shadow: 0 0 34px rgba(var(--core), 0.22); outline: none;
     }
     .enter:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-    .sub { margin: 1.6em 0 0; color: var(--ink-faint); font-size: 0.78rem; letter-spacing: 0.05em; }
-    footer { position: relative; z-index: 2; text-align: center; color: var(--ink-faint); font-size: 0.72rem; padding: 2.4em 16px 3em; letter-spacing: 0.04em; }
-    footer a { color: var(--ink-dim); text-decoration: none; border-bottom: 1px solid var(--line); }
-    /* 入場の淡いフェード（reduced-motion では無効）。 */
-    @media (prefers-reduced-motion: no-preference) {
-      main > * { animation: rise 1.4s ease both; }
-      .kanji { animation-delay: 0.15s; }
-      .tag { animation-delay: 0.3s; }
-      .lede { animation-delay: 0.5s; }
-      .enter { animation-delay: 0.8s; }
-      @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    .sub { margin: 1em 0 0; color: var(--ink-dim); font-size: 0.88rem; letter-spacing: 0.04em; }
+    footer { position: relative; z-index: 2; text-align: center; color: var(--ink-faint); font-size: 0.8rem; padding: 0 16px max(2rem, env(safe-area-inset-bottom)); }
+    @media (max-height: 420px) and (orientation: landscape) {
+      main { padding-top: max(18px, env(safe-area-inset-top)); }
+      .mark { font-size: 2.25rem; }
+      .tag, .enter { margin-top: 0.8rem; }
+      .listen { margin-top: 0.2rem; }
     }
     /* E24 — GUI 品質（既定の見えは不変・追加のみ）: 細い palette スクロールバー・タップ発光除去・
        選択色 palette・prefers-contrast の利用者にだけ muted を WCAG へ引き上げ。 */
@@ -108,7 +104,7 @@
     .enter { -webkit-tap-highlight-color: transparent; }
     ::selection { background: rgba(127,182,196,0.30); color: var(--ink); }
     @media (prefers-contrast: more) {
-      :root { --ink-dim: #858f9b; --ink-faint: #69747f; --line: rgba(127,182,196,0.44); }
+      :root { --ink-dim: #d1dee7; --ink-faint: #b7cbd5; --line: rgba(127,182,196,0.44); }
     }
   </style>
 </head>
@@ -119,24 +115,19 @@
 
   <main>
     <h1 class="mark">Hazama<span class="kanji">狭間（あわい）</span></h1>
-    <p class="tag">沈むほど、戻り道は細くなる。</p>
+    <p class="tag">池の下に、街がある。</p>
+    <a class="enter" href="./">遊び始める</a>
+    <a class="listen" href="./#listen">音を聴き比べる</a>
 
     <div class="lede">
-      <p>世界の表皮が剥がれ、鉄錆色の構造が露出する。これは、読むほど深く沈む——没入の降下対話。</p>
-      <p>どう読むかで、降りる幹が分かれる。周回するほど、新しい降り方が開く。</p>
-      <div class="axes" aria-label="五つの降り方">
-        <span>構造</span><span>身体</span><span>流れ</span><span>崩壊</span><span>並行</span>
-      </div>
-      <p class="cold" style="margin-top:1.6em">認識を満たした者だけが、核の外周を賭けて、Ω を勝ち取る。だが——核そのものは、決して描かれない。</p>
+      <p><span>「庭から歩く」で月の石橋へ。</span><span>橋の真ん中で、池をのぞいてみよう。</span></p>
+      <p><span>地下の街では、気になる門をひとつ。</span><br>
+         <span>くぐる前なら、引き返せる。</span></p>
+      <p><span>水底の音をひろって庭に帰ると、</span><span>ひろった順に池がこたえる。</span></p>
     </div>
-
-    <a class="enter" href="./" aria-label="Hazama に入る">沈 む</a>
-    <p class="sub">音あり推奨・片手で読める縦長・インストール可（PWA）</p>
+    <p class="sub">地下から始めても、物語を読んでも。<br>音を消しても遊べます。</p>
   </main>
 
-  <footer>
-    依存ゼロの静的作品。観測OSは終わらない。 ·
-    <a href="./">本編へ入る</a>
-  </footer>
+  <footer>スマホとパソコンのブラウザで遊べます</footer>
 </body>
 </html>

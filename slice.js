@@ -90,11 +90,16 @@
   //   Ωは attuned のみ到達できる(ハード)。未達は"失敗"でなく「浮上して帰る」二極の結末（renderEdge で分岐）。
   const ATTUNE = { omegaThreshold: 6, structuralGain: 1, surfaceErosion: 1, echoGain: 2, echoSlip: 1 };
   const isAttuned = () => (state.attunement || 0) >= ATTUNE.omegaThreshold;
-  function gainRecognition(c) {
+  function recognitionAfter(c) {
+    const before=state.attunement || 0;
+    if (JUNCTIONS.has(state.id) && c.kind==="surface")return before;
     let g = 0;
     if (c.kind === "descend" && c.deep === true) g = ATTUNE.structuralGain;   // 深い構造読みだけが育つ
     else if (c.kind === "surface") g = -ATTUNE.surfaceErosion;                 // 表層で読むと剥がれる
-    state.attunement = Math.max(0, Math.min(99, (state.attunement || 0) + g)); // floor 0 / ceil 99
+    return Math.max(0, Math.min(99, before + g));
+  }
+  function gainRecognition(c) {
+    state.attunement = recognitionAfter(c);
   }
 
   // legacy = 周回をまたいで持ち越す履歴（restart 以外ではリセットしない）。次周の分岐 seed に効く。
@@ -1365,6 +1370,7 @@
     if (id === "zero") {
       descentEchoes.clear();
       state.whale=null;
+      state.ripples=null;
     }
     if (id !== "A" && ECHO_BANK[id]) descentEchoes.add(id);
     // 深度∞: below は周回ごとに手続き生成（底なしの質感差）。audio も周回で色付け。
@@ -1666,6 +1672,8 @@
       btn.type = "button";
       btn.className = "hz-choice " + (c.kind || "") + (locked ? " locked" : "") + (newly ? " newly" : "");
       btn.setAttribute("data-portal", String(node.choices.indexOf(c)));
+      if (!locked) btn.setAttribute("data-ways", spends ? "spend" : lockedOut ? "locked" :
+        c.close || isRetreat ? "empty" : "keep");
       if (state.waiting && (state.id === "Omega" || state.id === "below" || state.waiting.asked)) btn.classList.add("meeting");
       if (!locked && c.kind === "retreat" && state.maxSink > 0.4) btn.classList.add("heavy");
       btn.innerHTML = `<span class="lead"></span>${sub ? `<span class="sub"></span>` : ""}`;
@@ -1825,7 +1833,11 @@
       choicesEl.appendChild(btn);
       return btn;
     };
-    frags.forEach((f) => mk(Locale.english ? "“" + tr(ECHO_BANK[f.key]) + "”" : "『" + ECHO_BANK[f.key] + "』", "", () => echoResolve(node, id, f.truth, f.key)));
+    frags.forEach((f) => {
+      const fragment=Locale.english ? "“" + tr(ECHO_BANK[f.key]) + "”" : "『" + ECHO_BANK[f.key] + "』";
+      const button=mk(fragment, "", () => echoResolve(node, id, f.truth, f.key));
+      button.setAttribute("data-fragment",f.key);
+    });
     mk(id === "Z" ? "目を閉じ、外殻に手を置く" : "目を逸らし、先へ", "echo-skip", () => echoResolve(node, id, null));
     const candidates = Array.from(choicesEl.querySelectorAll(".hz-choice"));
     candidates.forEach((b, i) =>
@@ -2069,12 +2081,12 @@
     Follow.stick();
   }
 
-  // 縁の選択（E1）: 二極どちらの結末でも、次は「記憶を抱えて沈み直す」か「すべて忘れる」かの二択。
+  // 縁では「もう一度沈む」「庭へ帰る」を先に。記憶の消去は画像保存と同じ下段で確認を挟む。
   // 周回は restart でなく再降下で深まる＝spiral 層（周回/認識/痕跡）は、忘れない限り消えない。
   function renderEdgeChoices(attuned) {
     const myToken = revealToken;
     choicesEl.innerHTML = "";
-    const mk = (kind, lead, sub, fn, needsConfirmation = false) => {
+    const mk = (kind, lead, sub, fn, needsConfirmation = false, parent = choicesEl) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "hz-choice " + kind;
@@ -2087,15 +2099,12 @@
         btn.setAttribute("aria-haspopup", "dialog");
         btn.setAttribute("aria-controls", "forget-dialog");
       }
-      choicesEl.appendChild(btn);
+      parent.appendChild(btn);
       return btn;
     };
     const dive = mk("descend", "縁から、もう一度沈む", nextNightHint(), descendAgain);
-    mk("retreat", "すべて忘れる",
-      "周回・認識・痕跡を消す。次は、初めてになる", forgetAll, true);
-    // 縁カード: 結末サマリを画像で外へ（share か PNG 保存）。物語の選択ではないので chip として小さく。
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:2px 0 4px;";
+    row.className = "hz-edge-tools";
     const surface = document.createElement("button");
     surface.type = "button"; surface.className = "hz-chip path-return"; surface.disabled = true;
     surface.setAttribute("aria-haspopup", "dialog");
@@ -2105,12 +2114,14 @@
       if (myToken !== revealToken || dive.disabled) return;
       Passage.open({ attuned, dive, surface });
     });
-    if (Passage) row.appendChild(surface);
+    if (Passage) choicesEl.appendChild(surface);
     const chip = document.createElement("button");
     chip.type = "button"; chip.className = "hz-chip";
     chip.textContent = tr("縁を画像で残す");
     chip.addEventListener("click", () => EdgeCard.share(attuned, chip));
     row.appendChild(chip);
+    mk("retreat", "すべて忘れる",
+      "周回・認識・痕跡を消す。次は、初めてになる", forgetAll, true, row);
     choicesEl.appendChild(row);
     const candidates = Array.from(choicesEl.querySelectorAll(".hz-choice"));
     candidates.forEach((b, i) =>
@@ -2332,19 +2343,24 @@
       return buf;
     }
 
-    function start() {
-      if (on || !supported()) return;
-      circuit.reset(colorSeed);
+    function openOutput() {
       const C = window.AudioContext || window.webkitAudioContext;
       ctx = new C();
-      master = ctx.createGain(); master.gain.value = 0.0001;
       // apply() alone owns the fade-in target; a later fixed ramp must not override the current depth/headroom.
       // E31: guardrail。音圧を稼がず、既存layerが重なった瞬間のpeakだけを受ける。
       compressor = ctx.createDynamicsCompressor();
       compressor.threshold.value = -18; compressor.knee.value = 12; compressor.ratio.value = 4;
       compressor.attack.value = 0.006; compressor.release.value = 0.25;
       outputVolume = ctx.createGain(); outputVolume.gain.value = volume;
-      master.connect(compressor); compressor.connect(outputVolume); outputVolume.connect(ctx.destination);
+      compressor.connect(outputVolume); outputVolume.connect(ctx.destination);
+    }
+    function start() {
+      if (on || !supported()) return;
+      if (ctx) stopSample();
+      circuit.reset(colorSeed);
+      openOutput();
+      master = ctx.createGain(); master.gain.value = 0.0001;
+      master.connect(compressor);
       filter = ctx.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 1700; filter.Q.value = 0.8;
       dryGain = ctx.createGain(); dryGain.gain.value = 0.85;
       filter.connect(dryGain); dryGain.connect(master);
@@ -2560,6 +2576,21 @@
       }
       return true;
     }
+    // Both the lake and the listening room use this exact voice and output.
+    function lakeTone(cue,{tree,at,voice},now) {
+      const hz=cue.hz,root=hz<240?hz:hz>600?hz*.25:hz*.5;
+      const f=root*[1,1.25,1.5][tree]*(voice==="water" ? .5:voice==="reply"?2:1);
+      const tone=ctx.createOscillator(),g=ctx.createGain(),t=now+at,end=t+1.7;
+      tone.type=voice==="water"?"triangle":"sine";
+      tone.frequency.setValueAtTime(f,t);
+      g.gain.setValueAtTime(0,t);
+      g.gain.linearRampToValueAtTime(cue.gain*(voice==="rain" ? .81:.43),t+.038);
+      g.gain.exponentialRampToValueAtTime(.0001,end);
+      tone.connect(g);g.connect(compressor);
+      trackTransient([tone],[tone,g],g,"lake");
+      tone.start(t);tone.stop(end);
+      return tone;
+    }
     // The garden's three voices travel down the lake an octave lower.
     // Keep the answer on the same clock, inside the existing master volume.
     function soundLake(hz,notes) {
@@ -2569,19 +2600,7 @@
       clearTransients("lake",true);
       const root=hz<240?hz:hz>600?hz*.25:hz*.5;
       const now=ctx.currentTime+.02;
-      for(const {tree,at,voice} of notes) {
-        const f=root*[1,1.25,1.5][tree]*(voice==="water" ? .5:voice==="reply"?2:1);
-        const answer=voice!=="rain";
-        const tone=ctx.createOscillator(),g=ctx.createGain(),t=now+at,end=t+1.7;
-        tone.type=voice==="water"?"triangle":"sine";
-        tone.frequency.setValueAtTime(f,t);
-        g.gain.setValueAtTime(0,t);
-        g.gain.linearRampToValueAtTime(cue.gain*(answer ? .43:.81),t+.038);
-        g.gain.exponentialRampToValueAtTime(.0001,end);
-        tone.connect(g);g.connect(compressor);
-        trackTransient([tone],[tone,g],g,"lake");
-        tone.start(t);tone.stop(end);
-      }
+      for(const note of notes) lakeTone(cue,note,now);
       if(notes.filter(n=>n.voice==="rain").length===3) {
         const tone=ctx.createOscillator(),g=ctx.createGain(),t=now+1.35;
         tone.frequency.setValueAtTime(root*.5,t);
@@ -2594,6 +2613,52 @@
         trackTransient([tone],[tone,g],g,"lake");
         tone.start(t);tone.stop(t+3.1);
       }
+      return true;
+    }
+    // Three independent hearings of ONE drop. Sample a private copy of the
+    // circuit at 0.8, 2.6 and 4.4 s of the same descent. No game clock, drone,
+    // score or change to the real circuit. Centre the timing on the original
+    // reply so listeners compare the variation, not a systematically faster beat.
+    function sampleGaps() {
+      if (!circuitEnabled) return [0,0,0];
+      const trial=createFlyCircuit(528);
+      trial.excite("enter");
+      const frames=[8,18,18].map(ticks=>{
+        for(let i=0;i<ticks;i++)trial.step();
+        return trial.frame.spacing;
+      });
+      const mean=frames.reduce((sum,v)=>sum+v,0)/frames.length;
+      return frames.map(v=>Math.max(-80,Math.min(80,Math.round((v-mean)*420))));
+    }
+    function stopSample() {
+      if (on || !ctx) return;
+      clearTransients("lake");
+      closeOutput();
+    }
+    async function playSample(notes,variable,ended) {
+      if (on || inGarden || !supported() || document.hidden || !volume || (variable && !circuitEnabled)) return false;
+      stopSample();
+      openOutput();
+      const opening=ctx;
+      opening.onstatechange=()=>{
+        if(ctx===opening && opening.state==="interrupted"){stopSample();ended(false);}
+      };
+      // resume() must be in the gesture. Closing or switching A/B invalidates
+      // the pending context, including when WebKit resolves out of order.
+      await opening.resume();
+      if(ctx!==opening || opening.state!=="running" || document.hidden || !volume) return false;
+      const offsets=sampleGaps();
+      const cue=gardenCues.find(v=>v.hz===528),now=ctx.currentTime+.025;
+      let last;
+      offsets.forEach((ms,i)=>{
+        for(const note of notes) {
+          const offset=variable && note.voice==="water" ? ms/1000 : 0;
+          last=lakeTone(cue,note,now+1.8*i+offset);
+        }
+      });
+      last.addEventListener("ended",()=>{
+        if(ctx===opening){stopSample();ended(true);}
+      },{once:true});
       return true;
     }
     // E45/E46: same authored sounds and shared space; circuit changes small response details only.
@@ -2731,8 +2796,7 @@
     // E31: pagehide/BFCacheでも単一AudioContextを閉じ、次の実手勢で再生成可能にする。
     function dispose() {
       ++audioEpoch; clearPulse(); clearTransients(); responseStep = 0; circuit.reset(colorSeed);
-      const closing = ctx;
-      if (closing) closing.onstatechange = null;
+
       drones.forEach(({ osc, g }) => {
         try { osc.stop(); } catch (e) {}
         try { osc.disconnect(); g.disconnect(); } catch (e) {}
@@ -2743,8 +2807,13 @@
       try { if (conv) conv.disconnect(); if (wetGain) wetGain.disconnect(); } catch (e) {}
       try { if (master) master.disconnect(); if (compressor) compressor.disconnect(); } catch (e) {}
       try { if (outputVolume) outputVolume.disconnect(); } catch (e) {}
-      ctx = null; master = null; compressor = null; outputVolume = null; filter = null; dryGain = null; conv = null; wetGain = null;
       lfo = null; lfoGain = null; drones = []; on = false; playing = false; suspendedByVisibility = false;
+      closeOutput();
+    }
+    function closeOutput() {
+      const closing = ctx;
+      if (closing) closing.onstatechange = null;
+      ctx = null; master = null; compressor = null; outputVolume = null; filter = null; dryGain = null; conv = null; wetGain = null;
       try {
         if (closing && closing.state !== "closed") {
           const pending = closing.close(); if (pending && pending.catch) pending.catch(() => {});
@@ -2753,6 +2822,7 @@
     }
     return {
       soundLake, stopLake: () => clearTransients("lake", true),
+      sampleGaps, playSample, stopSample,
       setGarden, chime, forestSong, stopForest: () => clearTransients("forest", true),
       start, toggle, setVolume, setCircuitEnabled, pulseOnce: (a) => beat(a), respond, glitchHit, setAxis, breath, suspendForVisibility, dispose,
       get circuitEnabled() { return circuitEnabled; },
@@ -4453,7 +4523,8 @@
     if (resume) Object.assign(p,resume);
     const inletButton = $("stroll-inlet"), school = $("pond-koi");
     const whale=$("pond-whale"), song=state.whale;
-    let sung=false;
+    const ripples=$("pond-ripples"), echo=!song && state.ripples;
+    let sung=false,echoVisible=false;
     const chimes = $("stroll-chimes");
     const bells = chimes ? Array.from(chimes.children) : [];
     const pool = $("stroll"), fishButtons = school ? Array.from(school.children) : [];
@@ -4510,14 +4581,43 @@
       if (companion) return name+"　+　"+tr(companion.answer==="reply" ? "ナギ" : "水路");
       return echo ? tr(voice==="reply" ? "ナギ" : "水路")+"　·　"+name : name;
     }
+    // Short phrases leave one or two marks in the same order as the descent.
+    // They remain visible with sound or motion off. No extra animation loop.
+    function showRipples() {
+      const names=echo.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ");
+      ripples.setAttribute("aria-label",tr("波紋をもう一度　{notes}",{notes:names}));
+      ripples.replaceChildren(...echo.stones.map(({tree})=>{
+        const drop=document.createElement("span");
+        drop.style.color=Inlet.colors[tree];
+        drop.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+Inlet.glyphs[tree]+'"/></svg>';
+        return drop;
+      }));
+      echoVisible=true;
+      sung=true;
+    }
+    if(ripples && echo)listen(ripples,"click",()=>{
+      if(!p.peek)return;
+      showRipples();
+      ring(echo.hz,Inlet.phrase(echo.stones));
+      status();wake();
+    });
     function status() {
       const bank = p.z>=span;
       const pier = inletButton && GardenPath.atPier(p);
       const fish = GardenPath.fish[tide.koi];
       const note=showBeat();
+      if(ripples && echo) {
+        if(!p.peek)echoVisible=false;
+        if(p.peek && !echoVisible)showRipples();
+        if(ripples.hidden!==!p.peek)ripples.hidden=!p.peek;
+      }
       write(label, p.peek ? "水鏡" : place(p.z));
       if (note) {
         if (help.textContent!==note) help.textContent=note;
+      } else if(p.peek && echo && sung) {
+        const notes=echo.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ");
+        const phrase=tr("水底から　{notes}",{notes});
+        if(help.textContent!==phrase)help.textContent=phrase;
       } else if(p.peek && song && sung) {
         const phrase=song.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ");
         if(help.textContent!==phrase)help.textContent=phrase;
@@ -4540,13 +4640,13 @@
       }
       if (inletButton) {
         if (inletButton.hidden!==!p.peek) inletButton.hidden=!p.peek;
-        write($("stroll-board") || inletButton,tide.koi<0 ? "潮待ちの入江へ" : "鯉と入江へ");
+        write($("stroll-board") || inletButton,tide.koi<0 ? "舟で入江へ" : "鯉と入江へ");
       }
       write(follow, p.peek ? "顔を上げる" : stop ? "立ち止まる" : bank ? "橋へ戻る" :
-        target(p)===home ? "州浜へ戻る" : "Aidaについていく");
+        target(p)===home ? "州浜へ戻る" : p.z < 0 ? "Aidaと石橋へ" : "Aidaについていく");
       const hideWater = !!stop || (p.z<0 && !pier);
       if (water.hidden!==hideWater) water.hidden=hideWater;
-      write(water, p.peek ? "水の下へ" : pier ? "潮待ちの入江へ" : bank ? "星の停まる駅へ" : "池をのぞく");
+      write(water, p.peek ? "地下へ進む" : pier ? "潮待ちの入江へ" : bank ? "星の停まる駅へ" : "池をのぞく");
       if (pad.hidden!==p.peek) pad.hidden=p.peek;
     }
     function wake() {
@@ -4670,8 +4770,9 @@
     listen(water,"click",()=>{
       if (water.hidden) return;
       if (GardenPath.atPier(p)) return board();
-      if (p.peek || p.z>=span) return finish(p.peek ? "dive" : "station");
-      rest(); p.peek=true; status(); touchWater(.5,.46,-1);
+      if (p.peek) return finish("dive",{x:p.x,z:p.z,yaw:p.yaw,tilt:p.tilt,peek:true});
+      if (p.z>=span) return finish("station");
+      rest(); p.peek=true; touchWater(.5,.46,-1); status();
       label.focus({preventScroll:true});
     });
     listen(window,"keydown",e=>{
@@ -4746,6 +4847,7 @@
     label.focus({preventScroll:true});
     return () => {
       active=false; rest();
+      if(ripples){ripples.hidden=true;ripples.replaceChildren();}
       for(const remove of release) remove();
       canvas.width=canvas.height=1;
     };
@@ -5315,7 +5417,23 @@
     const readDive = $("path-read");
     const wander = $("path-wander"), stroll = $("stroll"), strollSound = $("stroll-sound");
     const canWalk = !!($("stroll-scene")?.getContext && wander && stroll && strollSound && $("stroll-exit"));
-    let stopStroll, beforeStroll;
+    let stopStroll, beforeStroll, shore;
+    // Back at the waterline means the place we just left. Keep only the
+    // viewpoint and coordinates, never a canvas or a second story history.
+    function approachWater(from,previous,camera) {
+      shore={from,previous:{...previous,drawing:null},camera,step,selected,inspecting,walkHz};
+      selected=gardens.find(g=>g.hz===(from==="pond" ? 528 : 417));
+      step=6;
+      show("walk");
+    }
+    function returnToShore() {
+      const saved=shore;
+      shore=null;
+      ({step,selected,inspecting,walkHz}=saved);
+      if(saved.from==="pond")return enterStroll(saved.previous,saved.camera);
+      inletOrigin=saved.previous;
+      openInlet();
+    }
     function exitStroll(destination, camera, drawing) {
       if (!beforeStroll) return;
       stopStroll?.();
@@ -5334,11 +5452,7 @@
         show("visit", false, viewpoints.lastElementChild);
         return visitStation();
       }
-      if (destination === "dive") {
-        selected = gardens.find(g => g.hz === 528);
-        step = 6;
-        return show("walk");
-      }
+      if (destination === "dive") return approachWater("pond",previous,camera);
       show(previous.mode, false, previous.view);
       wander.focus({ preventScroll: true });
     }
@@ -5353,17 +5467,24 @@
       dialog.scrollTop = 0;
       dialog.setAttribute("aria-labelledby", "stroll-place");
       stroll.hidden = false;
+      $("stroll-exit").textContent = tr(previous.mode === "walk" && step === 0 ? "竹林の物語" : "小径へ戻る");
       soundLabel();
       const ring = (hz, notes) => play(notes, !!notes, hz);
       try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, ring, tide, gift, camera, previous.drawing); }
       catch (_) { stopStroll = null; }
-      if (!stopStroll) { exitStroll(); wander.disabled = true; return; }
+      if (!stopStroll) {
+        exitStroll();
+        wander.disabled = true;
+        title.focus({ preventScroll: true });
+        play();
+        return;
+      }
       play();
     }
     if (canWalk) {
       wander.onclick = () => {
         if (active() && !wander.hidden && !beforeStroll) {
-          const pond=mode==="walk" && step>6 && state.whale;
+          const pond=mode==="walk" && step>6 && (state.whale || state.ripples);
           enterStroll(origin(),pond ? {z:GardenPath.middle,peek:true} : null);
         }
       };
@@ -5530,11 +5651,7 @@
       }
       const previous = inletOrigin;
       inletOrigin = null;
-      if (to === "dive") {
-        selected = gardens.find(g => g.hz === 417);
-        step = 6;
-        return show("walk");
-      }
+      if (to === "dive") return approachWater("inlet",previous);
       if (to === "bridge") return enterStroll(previous, { x:0, z:GardenPath.home, yaw:0, tilt:0, peek:false });
       if (previous.camera) return enterStroll(previous,previous.camera);
       show(previous.mode,false,previous.view);
@@ -5849,10 +5966,10 @@
       frame.hidden = atlas;
       grid.hidden = !atlas;
       viewpoints.hidden = !visiting || scene.hz !== 528;
-      const reunion=home && canWalk && !!state.whale;
+      const reunion=home && canWalk && (state.whale || state.ripples);
       if (canWalk) {
         wander.hidden = !reunion && !(mode === "walk" && step === 0) && viewpoints.hidden;
-        wander.textContent=tr(reunion ? "鯨のいる池へ" : "528の庭を歩く");
+        wander.textContent=tr(!reunion ? "528の庭を歩く" : state.whale ? "鯨のいる池へ" : "波紋の池へ");
       }
       if (atlas) fillGrid();
       if (!atlas) {
@@ -5865,7 +5982,7 @@
       const chapter = home ? "帰り道" : "雲を渡る音";
       $("path-place").textContent = atlas ? "A I D A    /    01 — 09" :
         visiting ? "0" + (gardens.indexOf(scene) + 1) + "   /   " + scene.hz + " Hz" :
-        tr(chapter) + "　·　" + tr(garden.name);
+        tr(chapter) + "　·　" + tr(crossing ? selected.name : garden.name);
       title.textContent = tr(atlas ? "九つの庭" : visiting ? scene.name : scene.title);
       let verse = tr(atlas ? "ひとつ選ぶと、その庭の音を水の下へ持っていける。" : scene.verse);
       if (home && edge.attuned) verse = tr(state.waiting?.covered ?
@@ -5873,7 +5990,8 @@
       $("path-verse").textContent = verse;
       const reminders = [];
       if (home && state.garden) reminders.push(tr(state.garden.homecoming));
-      if (reunion) reminders.push(tr("528の池で、鯨が三つの音を覚えている。"));
+      if (reunion) reminders.push(tr(state.whale ? "528の池で、鯨が三つの音を覚えている。" :
+        state.ripples.stones.length===1 ? "地下で拾った一音が、池にひとつ、輪を描く。" : "池に、ふたつの輪。地下で音を拾った順に。"));
       if (gift && (departure || home || atWater())) reminders.push(tr(gift.line));
       keepsake.hidden = !reminders.length;
       keepsake.textContent = reminders.join("\n");
@@ -5888,7 +6006,8 @@
       go.textContent = tr(atlas ? "旅に戻る" : visiting ? "この音を連れていく" : onFoot ? "地下を歩く" : scene.action);
       back.hidden = atlas || (!visiting && !home && step === 0);
       const reentry = tide.lights ? "灯を連れて沈む" : "もう一度沈む";
-      back.textContent = tr(visiting ? "九つの庭" : home ? reentry : crossing ? "岸に戻る" : "前の景色");
+      const shoreLabel=!shore ? "岸に戻る" : shore.from==="pond" ? "池に戻る" : "入江に戻る";
+      back.textContent = tr(visiting ? "九つの庭" : home ? reentry : crossing ? shoreLabel : "前の景色");
       map.textContent = atlas ? tr("旅に戻る") : tr("九つの庭");
       close.textContent = tr(edge ? "縁に戻る" : "表紙に戻る");
       const position = mode !== "walk" || step >= 6 ? "" : "0" + (step + 1) + " / 06　";
@@ -5899,7 +6018,7 @@
       if (!dialog.open) return;
       if (beforeStroll) exitStroll();
       if (mode === "inlet") closeInlet();
-      inletOrigin = null;
+      shore = inletOrigin = null;
       const destination = edge;
       closeForest();
       dialog.close();
@@ -5928,6 +6047,7 @@
       }
       if (mode === "map") return show("walk", false);
       if (mode === "visit") {
+        shore = null;
         selected = inspecting;
         walkHz = selected.hz;
         show("walk", false);
@@ -5948,6 +6068,13 @@
       step = !edge ? 0 : edge.attuned ? 9 : state.waiting?.covered ? 7 : 8;
       Audio.setGarden(true);
       dialog.showModal();
+      // Start on the playable bank. Keep the bamboo chapter as its way back,
+      // without first focusing or sounding the unseen chapter under the canvas.
+      if (!edge && canWalk && !wander.disabled) {
+        mode = "walk";
+        walkHz = scenes[0].hz;
+        return enterStroll(origin());
+      }
       show("walk");
     }
     close.onclick = () => leave();
@@ -5955,6 +6082,7 @@
       e.preventDefault();
       if (beforeStroll && e.cancelable) exitStroll();
       else if (mode === "inlet" && e.cancelable) exitInlet();
+      else if (mode==="walk" && step===6 && shore && e.cancelable) returnToShore();
       else leave();
     });
     station.onclick = () => { if (active()) visitStation(); };
@@ -5973,6 +6101,7 @@
       if (mode === "station") return visitStation("pass");
       if (mode === "visit") return show("map", false);
       if (step > 6) return leave(true);
+      if (step===6 && shore) return returnToShore();
       if (step > 0) { step--; show("walk"); }
     };
     sound.onclick = () => {
@@ -5994,7 +6123,7 @@
     const places = {
       zero: ["tide","夜の船着場","「まだ、見ている？」", ["声を返す","灯を隠す"]],
       zero_hold: ["moss","掌の洞","手の下を、木目の波が通った。", ["呼びかける"]],
-      A: ["orbit","五つの水門","錆びた糸が掌に触れる。", ["構造","身体","流れ","崩壊","並行"]],
+      A: ["orbit","五つの水門","錆びた糸が掌に触れる。", ["糸を読む","身を委ねる","水を追う","砕く","影を追う"]],
       B: ["orbit","継ぎ目の月","月の割れ目から向こうが見える。", ["覗く","目を離す"]],
       C: ["rain","雨の玄関","二度、ひと呼吸、もう一度。家族の合図だ。", ["鍵を回す","足音を聞く","離れる"]],
       D: ["prism","私を引く線","指一本で動かせそうな境界がある。", ["触れる","目を逸らす"]],
@@ -6080,6 +6209,17 @@
       ["helm","舵を回す",["Y"]],
       ["shard","欠片を拾う",["S_casc","I","R","W","det_transparent"]]
     ];
+    // Short labels come from the fragment itself, never its position or truth.
+    const memoryNames={
+      J_soma:"水底の粒", N_soma:"残る火", H_reso:"雨の木", S_reso:"割れた月", E_casc:"氷の殻",
+      S_casc:"二人の光", E_other:"別の私", M_other:"無数の私", A:"錆びた糸", B:"動く世界",
+      C:"描き直し", E:"肩の影", F:"消える道", G:"街の音", H:"沈黙",
+      I:"棚の端", J:"ブランコ", L:"白い光", N:"遅れる音", O:"球の終わり",
+      Q:"欠けた所", R:"地図の針", S:"逆関数", V:"内側の私", W:"整う私",
+      Y:"渡された舵", Z:"織物", det_mirror:"鏡の裏", det_memory:"知らぬ夢", det_cothink:"二人の声",
+      det_otherself:"暗がり", det_scar:"足跡", det_handoff:"頷き", det_memlock:"凍る記録", det_transparent:"透明な言葉",
+      det_bedrock:"固い足元", det_eightview:"八つの面",
+    };
     const point = (x,y) => ({ x,y });
     const length = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
     const along = (a,b,t) => point(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t);
@@ -6223,7 +6363,7 @@
       for (let i=0;i<steps;i++) p=floor(map,point(p.x+dx/steps,p.y+dy/steps));
       return p;
     }
-    return { places, plan, point, length, along, floor, route, move };
+    return { places, memoryNames, plan, point, length, along, floor, route, move };
   })();
   // The lake and the garden share one animal. Keep the same silhouette, fin
   // strokes and constellation marks when the traveller sees it in the pond.
@@ -6398,7 +6538,7 @@
     const pi=Math.PI, tau=2*pi, {cos,sin}=Math;
     const layer=()=>document.createElement("canvas");
     const far=layer(), stone=layer();
-    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,toneBounds;
+    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,gatePan,toneBounds;
     let c, random;
     const rnd=n=>random()*n;
     const {use,by,finish,oval,shape,stroke,fade,halo,glint,arch,starWhale}=lakeBrush(ctx);
@@ -7294,19 +7434,26 @@
       if(w<1||h<1)return;
       unit=Math.min(h*.078,w/([0,11.5,11.5,14.35,17.25,20.6][doors.length]||21),Math.max(w/21,h*.068),106);
       rise=Math.min(h*.0305,unit*(doors.length>2 ? 1.02:.85));
-      for(const d of doors){
+      // Fit names on two lines before falling back to a number. One long
+      // fragment must not hide the other memories, especially in English.
+      const cap=doors.length<2 ? w-16 : Math.floor(unit*Math.abs(map.gates[0].x-map.gates[1].x)-4);
+      for(const d of doors) {
         const el=d.label;
         el.hidden=false;
         el.removeAttribute("data-short");
+        el.style.maxWidth=Math.max(44,cap)+"px";
         el.firstChild.textContent=d.name;
       }
-      const cap=doors.length<2?Infinity:unit*Hollow.length(map.gates[0],map.gates[1])-6;
-      const short=doors.some(d=>d.label.offsetWidth>cap);
-      if(short)doors.forEach((d,i)=>{
-        d.label.firstChild.textContent=d.locked?"◇":String(i+1);
+      doors.forEach((d,i)=>{
+        const title=d.label.firstChild;
+        if(title.offsetHeight<=46 && title.scrollWidth<=title.offsetWidth+1)return;
+        title.textContent=d.locked?"◇":String(i+1);
         d.label.setAttribute("data-short","");
       });
       for(const d of doors)d.half=d.label.offsetWidth*.5+6;
+      // Leave all alternatives within reach at the doorsteps. The wider paths
+      // to the wells still follow the traveller all the way to the screen edge.
+      gatePan=Math.max(0,w*.5-Math.max(...doors.map((d,i)=>Math.abs(map.gates[i].x)*unit+d.half)));
       toneBounds=document.getElementById("hollow-tones")?.getBoundingClientRect();
       padX=unit*1.6;
       ratio=Math.min(window.devicePixelRatio||1,2,2050/Math.max(w,h));
@@ -7359,7 +7506,10 @@
       c.setTransform(ratio,0,0,ratio,0,0);
       c.lineJoin="round";c.lineCap="round";c.globalAlpha=1;
       const follow=clamp01((20-w/unit)/10);
-      camX=w/2-unit*p.x*(.38+follow*.5);
+      const drift=unit*p.x*(.38+follow*.5);
+      const free=clamp01((p.y+3.8)/3.6);
+      const rail=Math.max(-gatePan,Math.min(gatePan,drift));
+      camX=w/2-rail-(drift-rail)*free;
       camY=h*.515+(map.spawn.y-p.y)*rise*.53;
       const shift=-p.x*unit*.119;
       c.drawImage(far,-padX+shift,0,w+2*padX,h);
@@ -7474,22 +7624,25 @@
       if(!room)return;
       const d=doors[near], walking=target!==null, echo=room.echo;
       const tag=walking && target.title;
-      const guidance=tr(room.id==="zero"?"門を押すか、円を倒して歩く":"門へ歩くか、道案内から行き先を選ぶ");
+      const guidance=tr(room.id==="zero"?"門を押すと、手前まで歩いて止まる":"門へ歩くか、道案内から行き先を選ぶ");
       const memory=room.atRelic && tr(ECHO_BANK[room.id]);
       const primary=walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || tr(room.cue);
       const secondary=walking?tr("歩くのをやめるには「止まる」") :
-        d?.sub || (d ? tr(d.locked?"まだ通れない":"ここから先へ進む") :
-        echo ? tr("ここまでに、何を見た？") :
+        d?.effect || d?.sub || (echo ?
+          tr(d ? d.skip ? "答えずに進む。認識はそのまま。" : "旅の記憶と合えば、認識が育つ" :
+            hunt.seen.size ? "道案内で、見つけた記憶を読み返せる" : "思い出せなければ「先へ」") :
+        d ? tr(d.locked?"まだ通れない":"ここから先へ進む") :
         memory ? tr("道案内に、この場所の記憶を残した") :
         room.relic && !hunt.seen.has(room.id) ? tr("金色の星をたどると、記憶が残る") : guidance);
       line.lang=(!walking&&d?.lang)||document.documentElement.lang;
-      hint.lang=(!walking&&d?.subLang)||document.documentElement.lang;
+      hint.lang=(!walking && !d?.effect && d?.subLang)||document.documentElement.lang;
       label(line,primary);
+      hint.toggleAttribute("data-effect",!!d?.effect && !walking);
       label(hint,notice && !d && !walking ? notice:secondary);
       line.classList.toggle("is-close",!!d && !walking);
       take.hidden=!walking && (!d || d.locked);
       take.disabled=committed || (!walking && !!d?.button.disabled);
-      label(take,tr(walking?"止まる":echo?(d?.skip?"先へ":"答える"):"門を通る"));
+      label(take,tr(walking?"止まる":echo?(d?.skip?"答えず進む":"答える"):"門を通る"));
       for(let i=0;i<doors.length;i++){
         const current=String(!walking && i===near);
         if(doors[i].label.getAttribute("aria-current")!==current)
@@ -7501,7 +7654,7 @@
       const box=$("hollow-tones");
       const filled=hunt.found.length===3;
       const count=tr("水底の音　{n} / 3",{n:hunt.found.length});
-      label($("hollow-score"),filled?tr("鯨を呼ぶ"):count);
+      label($("hollow-score"),filled?tr("鯨を呼ぶ"):tr("鯨の歌　{n} / 3",{n:hunt.found.length}));
       for(let i=0;i<3;i++){
         const tree=hunt.tones[i].tree;
         const found=hunt.found.includes(i);
@@ -7520,7 +7673,10 @@
       Audio.soundLake(hunt.hz,Inlet.phrase(notes));
     }
     function callWhale(first) {
-      if(first)state.whale={hz:hunt.hz,stones:hunt.found.map(i=>hunt.tones[i])};
+      if(first) {
+        state.ripples=null;
+        state.whale={hz:hunt.hz,stones:hunt.found.map(i=>hunt.tones[i])};
+      }
       call=clock;play(hunt.found);
       speak(tr(first?"三音がそろった。街の上を、鯨が渡る。":"鯨が、水の上で耳を澄ます。"),4.4);
       wake();
@@ -7530,8 +7686,11 @@
       tune();
       if(hunt.found.length===3)callWhale(true);
       else {
+        state.ripples={hz:hunt.hz,stones:hunt.found.map(k=>hunt.tones[k])};
         play([i]);
-        speak(toneTitle(i)+"　·　"+tr("あと{n}音で鯨が目を覚ます",{n:3-hunt.found.length}));
+        const wish=hunt.found.length===1 ? tr("三音で鯨が歌う。今は先に進んでもいい。") :
+          tr("あと{n}音で鯨が目を覚ます",{n:3-hunt.found.length});
+        speak(toneTitle(i)+"　·　"+wish,4);
       }
     }
     function tone(i) {
@@ -7554,23 +7713,40 @@
       Audio.stopLake();
       button.click();
     }
+    // Keep the gate and the guide in agreement with the very choice that
+    // commit() will press. No guesses from the translated subtitle.
+    function consequence(button,index) {
+      const change=button.getAttribute("data-ways");
+      const c=DATA.nodes[room.id]?.choices[index];
+      if (!change || !c || c.terminal)return "";
+      const from=state.returnPaths;
+      const delta=recognitionAfter(c)-(state.attunement || 0);
+      const pieces=[];
+      if(change==="spend")pieces.push(tr("戻り道 {from} → {to}本",{from,to:from-1}));
+      else if(change==="locked")pieces.push(tr("この深さでは引き返せない"));
+      else if(change==="empty")pieces.push(tr("戻り道は尽きた"));
+      else if(room.id==="zero" || room.id==="A" || delta)pieces.push(tr("戻り道は減らない"));
+      if(delta)pieces.push(tr("認識 {n}",{n:delta>0?"+"+delta:"−"+Math.abs(delta)}));
+      return pieces.join("　·　");
+    }
     function marker(button,i,labelsForPlace) {
       const lead=button.querySelector(".lead"),sub=button.querySelector(".sub");
       const locked=button.classList.contains("locked"), ghost=button.classList.contains("ghost");
       const index=Number(button.getAttribute("data-portal"));
-      const short=ghost?"封印":button.classList.contains("echo-skip")?"先へ":room.echo?"記憶 {n}":
-        labelsForPlace[index] || "振り向く";
-      const name=tr(short,{n:i+1});
+      const short=ghost?"封印":button.classList.contains("echo-skip")?"先へ":room.echo ?
+        Hollow.memoryNames[button.getAttribute("data-fragment")] : labelsForPlace[index] || "振り向く";
+      const name=tr(short || "記憶 {n}",{n:i+1});
+      const effect=consequence(button,index);
       const label=document.createElement("button"),title=document.createElement("span");
       label.type="button"; title.textContent=name;
       label.appendChild(title);
-      label.setAttribute("aria-label",name+"　"+lead.textContent);
+      label.setAttribute("aria-label",name+"　"+lead.textContent+(effect ? "　"+effect : ""));
       label.toggleAttribute("data-locked",locked);
       const color=locked?"#acaebb":hue[i%hue.length];
       label.style.setProperty("--beam",color);
       label.addEventListener("click",()=>walkTo({kind:"gate",i}));
       labels.appendChild(label);
-      return {button,label,locked,color,name,index,lead:lead.textContent,sub:sub?.textContent||"",
+      return {button,label,locked,color,name,index,effect,lead:lead.textContent,sub:sub?.textContent||"",
         skip:button.classList.contains("echo-skip"),languageNote:button.querySelector(".hz-language-tag")?.textContent,
         lang:lead.lang,subLang:sub?.lang};
     }
@@ -7589,7 +7765,7 @@
       const journal=$("soundings-journal"), entries=journal.querySelector("ol");
       journal.hidden=hunt.seen.size===0;
       journal.open=false;
-      journal.querySelector("summary").textContent=tr("旅の記憶　{n}",{n:hunt.seen.size});
+      journal.querySelector("summary").textContent=tr("見つけた記憶　{n}件",{n:hunt.seen.size});
       entries.replaceChildren();
       for(const id of Array.from(hunt.seen).reverse()){
         const li=document.createElement("li"),name=document.createElement("b");
@@ -7598,16 +7774,34 @@
         entries.appendChild(li);
       }
       const list=$("soundings-doors");
+      const balance=$("soundings-balance");
+      if(balance)label(balance,tr(isAttuned() ? "戻り道 {paths}本　認識 {value}　賭けが開いた" : "戻り道 {paths}本　認識 {value} / {need}",{
+        paths:state.returnPaths,value:state.attunement||0,need:ATTUNE.omegaThreshold
+      }));
+      const song=$("soundings-song");
+      if(song)label(song,tr(hunt.found.length===3 ? "三音がそろいました。どの印を押しても鯨が歌います。" :
+        "三音で鯨が歌います。集めずに進んでも大丈夫です。"));
       list.replaceChildren();
       for(const [i,d] of doors.entries()){
         const opt=document.createElement("button"),n=document.createElement("b"),body=document.createElement("span");
         opt.type="button";opt.style.setProperty("--beam",d.color);
         n.textContent=d.locked?"◇":String(i+1);
+        if(room.echo) {
+          const title=document.createElement("span");
+          title.className="echo-name";title.textContent=d.name;
+          n.replaceChildren(title);
+        }
         body.textContent=d.lead;if(d.lang)body.lang=d.lang;
-        if(d.sub){
+        if(d.sub && !d.effect){
           const small=document.createElement("small");
           small.textContent=d.sub;if(d.subLang)small.lang=d.subLang;
           body.appendChild(small);
+        }
+        if(d.effect) {
+          const effect=document.createElement("small");
+          effect.className="gate-effect";effect.textContent=d.effect;
+          effect.lang=document.documentElement.lang;
+          body.appendChild(effect);
         }
         if(d.languageNote){
           const note=document.createElement("small");
@@ -7632,7 +7826,7 @@
       try {pick=chartHollow(chart,room,doors,hunt,player);} catch {pick=null;}
       chart.hidden=!pick;
       label($("soundings-help"),tr(pick ?
-        "赤い点が現在地。地図を押すか、行き先を選ぶと、その手前まで歩きます。" :
+        "赤い点が今いる所。門を選ぶと手前で止まります。" :
         "行き先を選ぶと、その手前まで歩きます。"));
       chart.onclick=e=>{
         if(!pick || !guide.open)return;
@@ -7675,6 +7869,9 @@
       const next=room.gates.findIndex(p=>Hollow.length(player,p)<1.43);
       if (near!==next) { near=next;notice="";describe(); }
       room.wells.forEach((p,i)=>{
+        // Walking freely picks up what we touch. A named destination must not
+        // take the centre drop (or change a melody) on the way to another one.
+        if (target && target.kind!=="floor" && !(target.kind==="well" && target.i===i))return;
         if (!hunt.found.includes(i) && Hollow.length(player,p)<(i===0 ? .96:1.67)) collect(i);
       });
     }
@@ -7877,7 +8074,8 @@
       const branch=state.id.split("_")[0];
       const stage=state.id.startsWith("det_")?"別の筋":state.id==="below"?"深度∞":
         state.id==="Omega"?"深度Ω":branch.length===1?"深度 {id}":"零章";
-      label($("hollow-chapter"),tr(stage,{id:branch}));
+      const idStage=tr(stage,{id:branch});
+      label($("hollow-chapter"),idStage+"　"+tr("戻り道 {n}本",{n:state.returnPaths}));
       label(heading,tr(room.name));
       dialog.dataset.room=state.id;
       dialog.dataset.count=String(doors.length);
@@ -8127,6 +8325,130 @@
     show(0);
   }
 
+  // A blind pair from the title only. No audio until a real tap, no vote
+  // collected, and no trace of the audition in a journey or its save.
+  function setupListening() {
+    const gate=$("listen-gate"),dialog=$("listening"),close=$("listen-close");
+    const buttons=[$("listen-a"),$("listen-b")],note=$("listen-note");
+    const reveal=$("listen-reveal"),answer=$("listen-answer"),settings=$("listen-settings");
+    if(!dialog?.showModal || ![gate,close,...buttons,note,reveal,answer,settings].every(Boolean))return;
+    const phrase=Inlet.phrase([{tree:0,answer:"water"}]);
+    const heard=new Set();
+    let current=-1,variable=1,shown=false,epoch=0,timeout;
+    const canVary=()=>Audio.circuitEnabled && !Preferences.readingComfort;
+    const canPlay=()=>Audio.available && Audio.volume>0 && Preferences.sound;
+    function draw(message) {
+      const both=heard.size===2;
+      buttons.forEach((b,i)=>{
+        const live=current===i;
+        b.disabled=!canPlay() || (i===1 && !canVary());
+        b.toggleAttribute("data-heard",heard.has(i));
+        b.toggleAttribute("data-playing",live);
+        b.querySelector("span").textContent=tr(live?"止める":heard.has(i)?"もう一度聴く":"聴く");
+        const key=b.querySelector("small");
+        key.hidden=!shown && canVary();
+        key.textContent=key.hidden ? "" : tr(!canVary() ? (i===0?"固定":"回路オフ") : i===variable?"ハエの回路":"固定");
+      });
+      reveal.hidden=!canPlay() || !canVary();
+      settings.hidden=!Audio.available || !reveal.hidden;
+      reveal.disabled=!both || current!==-1;
+      reveal.textContent=tr(shown?"伏せて聴き直す":"違いを見る");
+      reveal.setAttribute("aria-expanded",String(shown));
+      answer.hidden=!shown;
+      let cue;
+      if(!Audio.available)cue=tr("この環境では音を再生できません。");
+      else if(!canPlay())cue=tr("設定で音をオンにして、音量を上げてください。");
+      else if(!canVary())cue=tr(REDUCED ? "視覚効果を軽減中です。固定の音だけ聴けます。" :
+        Preferences.readingComfort ? "読書優先では、固定の音だけ聴けます。" : "設定の「回路による音の気配」をオンにすると、二つの音を比べられます。");
+      else if(both)cue=tr(shown?"聴き比べの結果":"どちらが、水の返事に聞こえましたか？");
+      else if(heard.size)cue=tr("次は {side} を聴いてみてください。",{side:heard.has(0)?"B":"A"});
+      else cue=tr("A と B は各6秒。小さな音量からどうぞ。");
+      note.textContent=message || cue;
+    }
+    function stop() {
+      ++epoch;
+      window.clearTimeout(timeout);
+      current=-1;
+      dialog.removeAttribute("data-playing");
+      Audio.stopSample();
+    }
+    function fresh() {
+      stop();
+      heard.clear();
+      shown=false;
+      $("listen-values").textContent="";
+      // Shuffle only the labels. The two musical samples never change.
+      variable=(window.crypto?.getRandomValues?.(new Uint8Array(1))?.[0] ?? 1)&1;
+      draw();
+    }
+    function done(i,id,ok) {
+      if(id!==epoch)return;
+      stop();
+      if(ok)heard.add(i);
+      draw(ok ? "" : tr("再生できませんでした。もう一度押してください。"));
+    }
+    async function play(i) {
+      if(!dialog.open || entered || document.hidden || !canPlay() || buttons[i].disabled)return;
+      const playing=current===i;
+      stop();
+      if(playing)return draw();
+      const id=epoch;
+      current=i;
+      draw(tr("{side} を再生中",{side:i===0?"A":"B"}));
+      timeout=window.setTimeout(()=>done(i,id,false),10000);
+      try {
+        const ready=await Audio.playSample(phrase,canVary() && i===variable,ok=>done(i,id,ok));
+        if(id!==epoch)return;
+        if(!ready)return done(i,id,false);
+        if(canVary())dialog.dataset.playing=String(i);
+      } catch { done(i,id,false); }
+    }
+    buttons.forEach((b,i)=>b.addEventListener("click",()=>play(i)));
+    reveal.addEventListener("click",()=>{
+      if(shown){
+        fresh();
+        buttons[0].focus();
+        return;
+      }
+      if(heard.size!==2 || !canVary())return;
+      shown=true;
+      const fixed=Math.round(phrase[1].at*1000);
+      const values=Audio.sampleGaps().map(ms=>fixed+ms).join(" · ");
+      $("listen-values").textContent=tr("固定 {fixed} ms　回路 {values} ms",{fixed,values});
+      draw();
+      answer.scrollIntoView({block:"nearest"});
+    });
+    function open() {
+      if(entered || dialog.open || $("passage")?.open || $("settings-dialog")?.open)return;
+      fresh();
+      dialog.showModal();
+      dialog.scrollTop=0;
+    }
+    function leave() {
+      stop();
+      dialog.close();
+      gate.focus({preventScroll:true});
+    }
+    gate.addEventListener("click",open);
+    close.addEventListener("click",leave);
+    settings.addEventListener("click",()=>{
+      leave();
+      $("settings-dialog").addEventListener("close",open,{once:true});
+      $("settings-gate").click();
+    });
+    dialog.addEventListener("cancel",e=>{e.preventDefault();leave();});
+    dialog.addEventListener("close",()=>{if(!dialog.open)stop();});
+    function pause() { if(dialog.open){stop();draw();} }
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
+    window.addEventListener("pagehide",pause);
+    gate.hidden=gate.disabled=false;
+    window.addEventListener("hashchange",()=>{
+      if(window.location.hash==="#listen")open();
+      else if(dialog.open)leave();
+    });
+    if(window.location.hash==="#listen")open();
+  }
+
   function setupLanguage() {
     const select = $("gate-language");
     const note = $("language-note");
@@ -8147,7 +8469,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e80.1", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e81", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -8166,7 +8488,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e80.1", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e81", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -8230,7 +8552,7 @@
   function clearRun() {
     state.garden = null; state.fromGarden = null;
     state.forest = null; state.fromForest = null;
-    state.inlet = null; state.fromInlet = null; state.whale = null;
+    state.inlet = null; state.fromInlet = null; state.whale = null; state.ripples = null;
     state.id = null; state.sink = 0; state.dread = 0; state.returnPaths = RETURN_PATHS_START; state.maxSink = 0; state.observer = 1; state.steps = 0; state.belowLoop = 0; state.resisted = 0; state.refused = 0; state.resistBeat = null; state.rank = 0; state.cycle = 0; state.keepsake = null; state.recollection = null; state.waiting = null; state.visits = {}; state.rejoin = null; state.attunement = 0; state.echoDone = {}; state.activeTrunk = null; state.wagered = false; state.legacy = freshLegacy();
     Audio.setAxis(null);     // E21: 全消去/再起動で音の軸色も従来の地へ戻す
     lastPhase = "surface";   // A4: restart/forget でも跨ぎ検知を初期化（再降下で最初の跨ぎが効く）
@@ -8277,7 +8599,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e80.1", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e81", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
@@ -8333,6 +8655,7 @@
     setupLanguage();
     gateEl.setAttribute("aria-busy", "false");
     gb.disabled = false;
+    setupListening();
   }).catch((e) => {
     const gb = $("gate-enter");
     const gateNote = $("gate-note");
