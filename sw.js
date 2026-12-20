@@ -9,7 +9,7 @@
    - E57: 取り残した optional precache は SW 再起動後の最初の fetch で一回だけ再走（waitUntil で延命）。
 ========================================================= */
 
-const VERSION = "hazama-pwa-e84";
+const VERSION = "hazama-pwa-e84.1";
 const RELEASE = VERSION.replace("hazama-pwa-", "");
 const CACHE_PREFIX = "hazama-pwa-";
 const STATIC_CACHE = `${VERSION}-static`;
@@ -70,23 +70,39 @@ self.addEventListener("install", (event) => {
   );
 });
 
-// E56: 視覚 asset の best-effort precache。既に cache にあるものは取り直さない（更新直後の page 側取得と二重にしない）。
-function precacheOptional() {
-  return caches.open(STATIC_CACHE).then((cache) =>
-    Promise.all(
-      OPTIONAL_PRECACHE_URLS.map((url) =>
-        cache.match(url).then((hit) => hit || cache.add(freshRequest(url))).catch((err) => {
+// Leave room for the title, text and sounds to start while the pictures load.
+async function precacheOptional() {
+  const cache = await caches.open(STATIC_CACHE);
+  async function fill(urls) {
+    let next = 0;
+    async function take() {
+      while (next < urls.length) {
+        const url = urls[next++];
+        try {
+          if (!await cache.match(url)) await cache.add(freshRequest(url));
+        } catch (err) {
           console.warn("[Hazama slice SW] precache miss:", url, err);
-        })
-      )
-    )
-  );
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, urls.length) }, take));
+  }
+  await fill(OPTIONAL_PRECACHE_URLS);
+  // Check what actually landed. Give a partial download one more pass,
+  // with no repeated batch after a total network failure.
+  if (self.navigator?.onLine === false) return;
+  const saved = new Set((await cache.keys()).map(request => request.url));
+  const missing = OPTIONAL_PRECACHE_URLS.filter(url => !saved.has(new URL(url, self.location.href).href));
+  if (missing.length && missing.length < OPTIONAL_PRECACHE_URLS.length) await fill(missing);
 }
 
 // E57: SW が idle 終了して取り残しても、次に起きた fetch で一回だけ再走し waitUntil で延命する（既存 hit は飛ばすので軽い）。
 let optionalRun = null;
+let optionalHeld = false;
 function ensureOptional() {
-  if (!optionalRun) optionalRun = precacheOptional();
+  if (!optionalRun) optionalRun = precacheOptional().catch(err => {
+    console.warn("[Hazama slice SW] optional cache unavailable:", err);
+  });
   return optionalRun;
 }
 
@@ -134,7 +150,12 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   if (request.headers.get("range")) return;
-  if (!optionalRun) event.waitUntil(ensureOptional());   // E57: 取り残した視覚 asset の precache を再走（一回だけ）
+  // Keep the activation's background work alive on the first GET. The
+  // response below never waits for optional artwork, including on restart.
+  if (!optionalHeld) {
+    event.waitUntil(ensureOptional());
+    optionalHeld = true;
+  }
 
   const url = new URL(request.url);
 

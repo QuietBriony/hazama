@@ -326,17 +326,27 @@ assert(staticFetchBranch && !staticFetchBranch.includes("ignoreSearch"),
 
 // E33: core欠損時はinstallを失敗させ、旧Hazama cacheを消すactivateへ進ませない。
 // 画像・iconだけの欠損はbest-effortでinstallを通す。実network/filesystemは使わないVM検証。
-async function simulateSwInstall({ failCore = false, failOptional = false } = {}) {
+const missingPicture = "assets/gardens/through.webp";
+async function simulateSwInstall({ failCore = false, failOptional = false, pictureFailures = 0 } = {}) {
   const handlers = {};
   const deleted = [];
+  const saved = new Set(), attempts = new Map();
   let skipWaitingCalls = 0;
-  let optionalAttempts = 0;
+  let active = 0, peak = 0;
   let coreRequests = [];
   const cache = {
     addAll: async (requests) => { coreRequests = requests; if (failCore) throw new Error("core miss"); },
-    add: async () => { optionalAttempts += 1; if (failOptional) throw new Error("optional miss"); },
+    async add({ url }) {
+      attempts.set(url, (attempts.get(url) || 0) + 1);
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      if (failOptional || (url === missingPicture && attempts.get(url) <= pictureFailures)) throw new Error("optional miss");
+      saved.add(url);
+    },
+    keys: async () => Array.from(saved, url => ({ url: new URL(url, worker.location.href).href })),
     put: async () => {},
-    match: async () => null   // E56: optional precache は既存 hit を飛ばす
+    match: async url => saved.has(url)
   };
   const cacheApi = {
     open: async () => cache,
@@ -345,7 +355,7 @@ async function simulateSwInstall({ failCore = false, failOptional = false } = {}
     match: async () => null
   };
   const worker = {
-    location: { origin: "https://example.test" },
+    location: new URL("https://example.test/hazama/sw.js?v=" + jsV),
     clients: { claim: async () => {} },
     skipWaiting: async () => { skipWaitingCalls += 1; },
     addEventListener: (type, handler) => { handlers[type] = handler; }
@@ -368,9 +378,15 @@ async function simulateSwInstall({ failCore = false, failOptional = false } = {}
     let activatePromise = Promise.resolve();
     handlers.activate({ waitUntil: (promise) => { activatePromise = Promise.resolve(promise); } });
     await activatePromise;
-    await new Promise((resolve) => setImmediate(resolve));   // E56: activate 後の best-effort optional precache を流す
+    // The first GET keeps the same background task alive, even when it
+    // started at activation. A second GET must not start a new batch.
+    const held = [];
+    const request = { method: "GET", url: "https://other.test/", headers: new Map() };
+    for (let i = 0; i < 2; i++) handlers.fetch({ request, waitUntil(p) { held.push(p); } });
+    assert(held.length === 1, "hold background precache on the first fetch only");
+    await held[0];
   }
-  return { installResolved, skipWaitingCalls, optionalAttempts, deleted, coreRequests };
+  return { installResolved, skipWaitingCalls, attempts, peak, saved, deleted, coreRequests };
 }
 
 const coreMiss = await simulateSwInstall({ failCore: true });
@@ -380,7 +396,16 @@ assert(coreMiss.deleted.length === 0, "sw core miss must preserve the active Haz
 const optionalMiss = await simulateSwInstall({ failOptional: true });
 assert(optionalMiss.installResolved && optionalMiss.skipWaitingCalls === 1,
   "sw optional visual miss should keep the complete core install usable");
-assert(optionalMiss.optionalAttempts > 0, "sw optional precache path should be exercised");
+assert(optionalMiss.attempts.size > 0 && [...optionalMiss.attempts.values()].every(n => n === 1),
+  "do not retry the entire batch during a total outage");
+for (const pictureFailures of [1, 2]) {
+  const pass = await simulateSwInstall({ pictureFailures });
+  assert(pass.peak > 0 && pass.peak <= 4, "bounded background requests");
+  assert(pass.attempts.size === optionalMiss.attempts.size && pass.attempts.get(missingPicture) === 2,
+    "retry a missing image exactly once");
+  assert(pass.saved.has(missingPicture) === (pictureFailures === 1), "recover from a single drop");
+  for (const [url,n] of pass.attempts) if (url !== missingPicture) assert(n === 1, "duplicate request " + url);
+}
 assert(optionalMiss.deleted.includes("hazama-pwa-e30-static") && optionalMiss.deleted.includes("hazama-pwa-e30-runtime"),
   "sw successful install should retire old Hazama caches");
 assert(optionalMiss.deleted.includes("hazama-pwa-e32-static"),
@@ -842,7 +867,7 @@ has(js, "function clearRun()", "E57 run-state reset split from restart");
 assert(/Spiral\.wipe\(\);\s*\n\s*clearRun\(\);/.test(js), "E57 forgetAll resets state synchronously after wipe");
 has(sw, '"lp.html",', "E57 LP precached for offline");
 has(sw, "function ensureOptional()", "E57 optional precache single-run");
-has(sw, "if (!optionalRun) event.waitUntil(ensureOptional());", "E57 optional precache retried on first fetch");
+has(sw, "event.waitUntil(ensureOptional());", "E57 optional precache held on first fetch");
 has(sw, "if (!entry) return caches.match(request).then((cached) => cached || Response.error());", "E57 non-entry HTML served from precache or network error");
 has(bootScript, "const disarmRetry = () => {", "E57 boot disarmRetry");
 has(js, "if (myToken === revealToken && p.isConnected) p.textContent = line.t;", "E57 revealed lines collapse per-character spans");
