@@ -292,6 +292,37 @@ for (const covered of [false, true]) {
     assert.equal(JSON.stringify(story.nodes), original);
   }
 }
+// The boat and the child's question can travel together or independently.
+// Either gate repays the encounter exactly once, at the same cost as before.
+for (const asked of [false,true]) for (const covered of [false,true]) {
+  for (const from of ["zero","zero_hold"]) {
+    const {context:c, state} = harness(true);
+    const reply = "舟をひらく。私の字で「迎えに来たよ」。";
+    const lantern = {to:covered ? "A" : "zero_hold", reply};
+    state.waiting = {asked, covered, lantern};
+    const zero = c.waitingScene("zero",story.nodes.zero);
+    assert.equal(state.waiting,null);
+    assert.equal(state.lantern,lantern);
+    assert.match(zero.lines[1].t,covered ? /声を返す門/ : /灯を隠す門/);
+    assert.ok(english[zero.lines[1].t]);
+    const captions = zero.lines.filter(l=>l.landing);
+    assert.equal(captions.length,1);
+    assert.ok(english[captions[0].landing]);
+    const costs = node => Array.from(node.choices,({t,sub,...cost})=>cost);
+    assert.deepEqual(costs(zero),costs(story.nodes.zero));
+    if (from==="zero_hold") assert.equal(c.waitingScene(from,story.nodes[from]),story.nodes[from]);
+    const arrival = c.waitingScene("A",story.nodes.A,{from});
+    const line = arrival.lines[0];
+    if (covered === (from==="zero_hold")) assert.match(line.t,covered ? /また灯/ : /また声/);
+    else assert.equal(line.t,reply);
+    assert.ok(english[line.t]);
+    assert.equal(line.landing,line.t);
+    assert.equal(arrival.choices,story.nodes.A.choices);
+    assert.equal(state.lantern,null);
+    assert.equal(state.waiting.lantern,undefined);
+    assert.equal(c.waitingScene("zero",story.nodes.zero),story.nodes.zero);
+  }
+}
 for (const from of ["zero", "zero_hold"]) {
   const h = harness(true);
   h.context.DATA.nodes.A = story.nodes.A;

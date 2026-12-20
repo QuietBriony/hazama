@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e84.1" />
+  <link rel="stylesheet" href="slice.css?v=e85" />
 </head>
 <body data-phase="surface" data-backdrop="entry">
   <div class="hz-bg" aria-hidden="true">
@@ -270,6 +270,7 @@
       </header>
       <button id="pond-whale" type="button" hidden></button>
       <button id="pond-ripples" type="button" hidden></button>
+      <button id="pond-aida" type="button" hidden><span>Aida</span></button>
       <div id="pond-koi" hidden>
         <button id="koi-0" type="button"></button>
         <button id="koi-1" type="button"></button>
@@ -442,12 +443,12 @@
       </div>
       <p class="hz-settings-hint" data-i18n>庭でも地下でも音が鳴ります。0%で無音です。小さな音量から試してください。</p>
       <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E84.1</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E85</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
       <label class="hz-settings-sound"><input id="settings-circuit" type="checkbox" checked aria-describedby="settings-circuit-note"> <span data-i18n>回路による音の気配</span></label>
-      <p id="settings-circuit-note" class="hz-settings-hint" data-i18n>音の間合いと擦れ方が、直前の刺激で少し変わります。オフで固定の応答に戻ります。視覚効果軽減時は無効です。</p>
+      <p id="settings-circuit-note" class="hz-settings-hint" data-i18n>音の間合いと擦れ方、Aidaが紙舟を放す間が少し変わります。オフで固定の応答に戻ります。視覚効果軽減時は無効です。</p>
       <details class="hz-settings-hint">
         <summary data-i18n>音の回路と出典</summary>
         <p data-i18n>ハエの脚回路の実測配線を10群へ縮約しています。刺激・順応・音への対応は創作です。生きた脳や学習・意識の再現ではありません。</p>
@@ -477,8 +478,8 @@
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
     //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e84.1";
-      const RUNTIME_URL = "slice.js?v=e84.1";
+      const SW_URL = "sw.js?v=e85";
+      const RUNTIME_URL = "slice.js?v=e85";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;

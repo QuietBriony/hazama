@@ -106,7 +106,7 @@
   //   cycles=周回数, surfaceBounces=表層で弾かれた回数, detoursSeen=通った別の筋のid, maxRank=到達深度。
   // rejoin = 寄り道(detour)から本筋へ前進合流する先（divert 時に積む）。
   const freshLegacy = () => ({ cycles: 0, surfaceBounces: 0, detoursSeen: [], maxRank: 0 });
-  const state = { id: null, sink: 0, dread: 0, returnPaths: RETURN_PATHS_START, maxSink: 0, observer: 1, steps: 0, belowLoop: 0, resisted: 0, refused: 0, resistBeat: null, rank: 0, cycle: 0, keepsake: null, recollection: null, waiting: null, visits: {}, rejoin: null, attunement: 0, echoDone: {}, activeTrunk: null, wagered: false, legacy: freshLegacy() };
+  const state = { id: null, sink: 0, dread: 0, returnPaths: RETURN_PATHS_START, maxSink: 0, observer: 1, steps: 0, belowLoop: 0, resisted: 0, refused: 0, resistBeat: null, rank: 0, cycle: 0, keepsake: null, recollection: null, waiting: null, lantern: null, visits: {}, rejoin: null, attunement: 0, echoDone: {}, activeTrunk: null, wagered: false, legacy: freshLegacy() };
   let DATA = null;
   let revealToken = 0;
   let landFocus = true;   // E57: 直前の入力がキーボード/AT なら択の解放時に focus を着地させる（mouse/touch/pen の後は着地しない＝見えない focus への Space/Enter 一発で先頭の択が確定する誤爆を防ぐ）
@@ -1305,6 +1305,9 @@
 
   // 今夜の返事だけを持っていく。集計された訪問回数から、過去の答えを推測しない。
   function waitingScene(id, node, arrival) {
+    // Aida's little paper boat crosses just one night. The two doors still
+    // have their original order, costs and destinations.
+    if (id === "zero") state.lantern = state.waiting?.lantern || null;
     if (id === "A") {
       if (arrival?.from === "zero" || arrival?.from === "zero_hold") {
         state.waiting = {
@@ -1314,14 +1317,22 @@
         };
       }
       state.recollection = null;
+      if (state.lantern) {
+        const lamp=state.lantern;
+        state.lantern=null;
+        const met=state.waiting && state.waiting.covered === (lamp.to==="zero_hold");
+        const reply = met ? lamp.reply : state.waiting?.covered ?
+          "また灯を隠した。今度は手の中で、小さな舟が光っている。" :
+          "また声を返した。向こうの門から、舟が一艘、回り込んできた。";
+        return { ...node, lines: [{ who:"n", t:reply, landing:reply }, ...node.lines] };
+      }
     }
     const waiting = state.waiting;
     if (!waiting) return node;
 
     if (id === "zero") {
       state.waiting = null;
-      if (!waiting.asked) return node;
-      return { ...node, fixedReply: true, lines: [
+      const next = waiting.asked ? { ...node, fixedReply: true, lines: [
         { who: "n", t: "『まだ、見ている？』", landing: waiting.covered
           ? "「まだ、見ている？」\nあの子は私の声を覚えている。"
           : "「まだ、見ている？」\n灯を隠したら、誰が来る？" },
@@ -1329,7 +1340,12 @@
         { who: "voice", t: waiting.covered ? "『今度は、明かりを隠す前に返事をして。あの子、声を覚えてるから』" : "『今度は、明かりを隠してみて。誰が迎えに来るか、見えるから』" },
         { who: "n", t: "机の下で、靴の踵がふたつ、こつんと鳴った。" }
       ], choices: node.choices.map(c => c.to === "A"
-        ? { ...c, t: "『ここにいるよ』と、すぐに返す", sub: "声をたどって、机の下をのぞく" } : c) };
+        ? { ...c, t: "『ここにいるよ』と、すぐに返す", sub: "声をたどって、机の下をのぞく" } : c) } : node;
+      if (!state.lantern) return next;
+      const t=waiting.covered ? "Aidaの紙舟が、声を返す門に浮いている。" : "Aidaの紙舟が、灯を隠す門に浮いている。";
+      const landing=waiting.covered ? "「まだ、見ている？」\n声の門に、あの紙舟。" : "「まだ、見ている？」\n月の門に、あの紙舟。";
+      const boat = waiting.asked ? { who:"n", t } : { who:"n", t, landing };
+      return { ...next, lines:[next.lines[0], boat, ...next.lines.slice(1)] };
     }
 
     if (id === "Omega" || id === "below") {
@@ -2668,8 +2684,10 @@
       const {frames,shift}=waterReference();
       return frames.map(shift);
     }
-    function waterOffset() {
-      if(!on || inGarden || !playing || !volume || document.hidden || !circuitEnabled || !circuit.frame.tick)return 0;
+    function waterOffset(pond = false) {
+      // The garden pauses the circuit. Read its last interval once, without
+      // waking it or giving it control over a choice, pitch or destination.
+      if(!on || inGarden!==pond || !playing || !volume || document.hidden || !circuitEnabled || !circuit.frame.tick)return 0;
       return waterReference().shift(circuit.frame.spacing)/1000;
     }
     function stopSample() {
@@ -3863,9 +3881,24 @@
       { name:"白の鯉", hz:639, color:"#fff1dc", guide:"白の鯉は星の島へ。好きな島に三粒植える。",
         trace:"白の鯉が私の影を横切る。鱗から星がひとつ、こぼれた。" }
     ];
-    function koi(i, time) {
+    function koi(i, time, visit) {
       const phase = time*.43+i*2.5;
-      return { x:.5+Math.sin(phase)*.21, y:.46+Math.cos(phase)*.18, phase, hz:fish[i].hz };
+      // Only the first fish that carried a mark dips towards the paper boat.
+      // The brush, the light trail and the three hit targets share this pose.
+      const turn=visit?.escort===i ? visit.turn : 0;
+      return { x:.5+Math.sin(phase)*(.21-.044*turn), y:.46+Math.cos(phase)*(.18-.034*turn),
+        phase, turn, hz:fish[i].hz };
+    }
+    function leaf(w,h) {
+      // Opposite the whale, above the skiff on a short landscape screen.
+      const wide=w>=1.5*h;
+      return {x:wide ? .85 : .866, y:wide ? .288 : .45, size:clamp(Math.min(w,h)*.203,60,126)};
+    }
+    function floatBoat(visit,elapsed) {
+      const t=clamp((elapsed-.56-visit.lag)/1.12,0,1);
+      visit.glide=t*t*(3-2*t);
+      visit.turn=Math.sin(Math.PI*t);
+      visit.bow=Math.sin(Math.PI*clamp(elapsed/(.56+visit.lag),0,1));
     }
     function dock(w,h) {
       if (w>=h*1.5) return {x:.855,y:.49,layout:"side"};
@@ -3883,8 +3916,37 @@
           angle:Math.atan2(dy+dx*tangent,dx-dy*tangent) };
       };
     }
-    return { span, middle, home, end, place, atPier, height, clamp, move, target, guide, fish, koi, dock, current };
+    return { span, middle, home, end, place, atPier, height, clamp, move, target, guide, fish, koi, leaf, floatBoat, dock, current };
   })();
+
+  // The same folded hull, lamp and reflection cross the surface of the
+  // pond and the water in front of the other gate.
+  function paperBoat(c,x,y,size,to,t) {
+    const voice=to==="A", lit=voice?"#ffca6a":"#79f5e8";
+    c.save(); c.translate(x,y+size*.045*Math.sin(t*2.8)); c.scale(size,size);
+    const glow=c.createRadialGradient(0,-.38,.02,0,-.38,1.28);
+    glow.addColorStop(0,lit+"ce");glow.addColorStop(1,lit+"00");
+    c.fillStyle=glow;c.fillRect(-1.3,-1.68,2.6,2.6);
+    c.fillStyle=lit+"96";
+    for(let i=0;i<6;i++){
+      const w=.67-.1*i;
+      c.fillRect(-w*.5+.09*Math.sin(3*t+i*1.7),.15+i*.103,w,.039);
+    }
+    c.rotate(.045*Math.sin(2.6*t));
+    function fold(tint,...v){
+      c.beginPath();for(let i=0;i<v.length;i+=2)c.lineTo(v[i],v[i+1]);
+      c.closePath();c.fillStyle=tint;c.fill();c.lineWidth=.021;c.strokeStyle="#43384b";c.stroke();
+    }
+    fold("#ad7357",-.99,-.43,0,-.56,.99,-.43,0,-.03);
+    fold("#fff4cf",-.46,-.2,0,-.78,.46,-.2);
+    fold("#ecbd89",0,-.78,.46,-.2,0,-.09);
+    fold("#ffe7b6",-.99,-.43,.32,-.13,.56,.06,-.53,.06);
+    fold("#fff9dd",.99,-.43,-.53,.06,.53,.06);
+    fold(lit,0,-.11,-.16,-.045,0,.04,.16,-.045);
+    c.fillStyle="#fffde4";c.beginPath();c.arc(0,-.96,.181,0,Math.PI*2);c.fill();
+    if(!voice){c.fillStyle="#377270";c.beginPath();c.arc(.069,-1.01,.14,0,Math.PI*2);c.fill();}
+    c.restore();
+  }
 
   function lightCurrent(c, curve, size, time, color) {
     c.save();
@@ -4262,6 +4324,39 @@
       const x=sin(j*84+n*13)*.89,z=n*.6+.05+(j*53%17)*.03;
       return [deck(x,z),deck(x+.027+sin(n*j)*.035,z+.012),deck(x-.05,z+.014)];
     }));
+    function greet(visit,w,h,t) {
+      const {leaf,bow,glide,to}=visit, u=leaf.scale*Math.min(w,h);
+      const x=leaf.x*w, y=leaf.y*h+u*(.29+.023*sin(2.4*t));
+      ctx.save();ctx.translate(x,y);ctx.scale(u,u);
+      for(let i=0;i<3;i++) {
+        ctx.beginPath();ctx.ellipse(0,.06,.48+i*.076+.024*sin(t*3-i),.135+i*.036,0,0,tau);
+        ctx.strokeStyle=["#d3ffc7a0","#a1d5b755","#e3cc9f42"][i];ctx.lineWidth=.011;ctx.stroke();
+      }
+      ctx.save();ctx.scale(1,-.5);ctx.globalAlpha=.32;
+      ctx.drawImage(spirit,-.5,-1,1,1);ctx.restore();
+      glow(ctx,0,-.27,.77,"#9cde7980");
+      oval(ctx,0,.06,.45,.149,"#102f38");
+      oval(ctx,0,.015,.44,.147,wash(ctx,-.15,.17,[[0,"#b6c45c"],[1,"#276b5b"]]));
+      for(let i=0;i<9;i++){
+        const a=i*tau/9;
+        fill(ctx,[[0,0],[.42*cos(a),.137*sin(a)],[.41*cos(a+.059),.132*sin(a+.059)]],"#deec9580");
+      }
+      fill(ctx,[[.05,0],[.44,-.034],[.44,.066]],"#18404a");
+      ctx.save();ctx.rotate(-.058-.22*bow);ctx.scale(1,1-.15*bow);
+      ctx.drawImage(spirit,-.5,-.95,1,1);ctx.restore();
+      for(let i=-2;i<=2;i++)oval(ctx,.292+i*.032,-.05,.032,.079,"#fff1cb",i*.52);
+      oval(ctx,.291,.004,.047,.021,"#ffac53");
+      ctx.restore();
+
+      const sx=x-.335*u, sy=y-.033*u;
+      const path=GardenPath.current(sx,sy,w*.5,h*.46+.045*Math.min(w,h),u*(to==="A" ? .67 : -.67));
+      const boat=path(glide);
+      if(glide>0 && glide<1)for(let i=1;i<=8;i++){
+        const point=path(Math.max(0,glide-i*.037));
+        oval(ctx,point.x,point.y,u*(.08+i*.008),u*.015,"#ffeeb17c");
+      }
+      paperBoat(ctx,boat.x,boat.y,u*(.206+.128*glide),to,t);
+    }
 
     // One opaque surface is shared by the distant view and the pond mirror.
     // Turning the camera never allocates a new surface per frame.
@@ -4575,17 +4670,17 @@
           ctx.restore();
         }
         if (tide.koi>=0) {
-          const k=GardenPath.koi(tide.koi,time);
+          const k=GardenPath.koi(tide.koi,time,p.visit);
           const stream=GardenPath.current(W*k.x,H*k.y,W*berth.x,H*berth.y,unit*(k.x>.5?-.085:.085));
           lightCurrent(ctx,stream,unit,time, GardenPath.fish[tide.koi].color);
         }
         glow(ctx,berth.x*W,berth.y*H,unit*.15,tide.koi<0?"#ffd88238":"#ffe79794");
         for(let i=0;i<3;i++) {
-          const {x,y,phase:t}=GardenPath.koi(i,time);
+          const {x,y,phase:t,turn}=GardenPath.koi(i,time,p.visit);
           const selected=tide.koi===i, color=GardenPath.fish[i].color;
           if (tide.lights & (1<<i)) glow(ctx,x*W,y*H,unit*.15,Inlet.colors[i]+"bb");
           if (selected) glow(ctx,x*W,y*H,unit*.17,color+"a6");
-          const a=Math.atan2(-H*.18*sin(t),W*.21*cos(t));
+          const a=Math.atan2(-H*.18*sin(t),W*.21*cos(t))-turn*.86;
           for(let j=0;j<2;j++) {
             const r=unit*(.085+j*.025+.007*sin(time*2+i));
             ctx.beginPath(); ctx.ellipse(x*W,y*H,r*1.17,r*.8,a,0,tau);
@@ -4595,6 +4690,7 @@
           paintKoi(ctx,i,W*x,H*y,a,unit*.067,t*12);
           if(p.carried.includes(i))koiMark(ctx,i,W*x,H*y-unit*.091,unit*.033);
         }
+        if(p.visit)greet(p.visit,W,H,time);
       }
       if (wave) {
         for(let i=0;i<3;i++) {
@@ -4618,7 +4714,7 @@
     };
   }
 
-  function stroll528(origin, finish, ring, tide, gift, resume, drawing, outing = false) {
+  function stroll528(origin, finish, ring, tide, gift, resume, drawing, outing = false, meeting = null) {
     const canvas = $("stroll-scene"), ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return null;
     // The three lamps can be rehung without repainting a single pine.
@@ -4641,6 +4737,10 @@
     const whale=$("pond-whale"), song=state.whale;
     const ripples=$("pond-ripples"), echo=!song && state.ripples;
     p.carried=(song||echo)?.stones.filter(s=>s.guided).map(s=>s.tree) || [];
+    const aida=$("pond-aida");
+    if(aida && meeting) {
+      p.visit={to:meeting.to,escort:p.carried[0],lag:0,turn:0,bow:0,glide:state.waiting.lantern ? 1:0};
+    }
     // Island planting can still change the song until the first pickup.
     // During a return visit only offer marks left in the original melody.
     const seeking=song ? null : echo ? (outing && echo.remaining) : stones;
@@ -4648,7 +4748,7 @@
     const echoLine=echo && (echo.stones.length===1 && echo.stones[0].guided ?
       koiLines[echo.stones[0].tree] :
       tr("水底から　{notes}",{notes:echo.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ")}));
-    let sung=false,echoVisible=false,touchedFish=false;
+    let sung=false,echoVisible=false,touchedFish=false, sentAt=null;
     const chimes = $("stroll-chimes");
     const bells = chimes ? Array.from(chimes.children) : [];
     const pool = $("stroll"), fishButtons = school ? Array.from(school.children) : [];
@@ -4721,6 +4821,7 @@
     }
     if(ripples && echo)listen(ripples,"click",()=>{
       if(!p.peek)return;
+      settleBoat();
       showRipples();
       ring(echo.hz,Inlet.phrase(echo.stones));
       status();wake();
@@ -4738,6 +4839,8 @@
       write(label, p.peek ? "水鏡" : place(p.z));
       if (note) {
         if (help.textContent!==note) help.textContent=note;
+      } else if(p.peek && sentAt!==null) {
+        write(help,meeting.to==="A" ? "「今度は、声を聞かせて」" : "「今度は、灯を隠してみて」");
       } else if(p.peek && echo && sung) {
         if(help.textContent!==echoLine)help.textContent=echoLine;
       } else if(p.peek && song && sung) {
@@ -4747,6 +4850,7 @@
         const caption=koiLines[tide.koi];
         if (help.textContent!==caption) help.textContent=caption;
       } else write(help, p.peek && song ? "鯨に触れると、あの三音が返る" :
+        p.peek && p.visit ? (state.waiting.lantern ? "紙舟が、水底の月を渡っている。" : "Aidaが、紙舟を差し出している。") :
         p.peek ? "鯉に触れると、一匹ずつ違う音" :
         pier && !stop ? "小舟で入江へ。島に触れると、橋の音が変わる。" :
         tide.lights && p.z<0 ? "入江の灯が、石橋にともった。" :
@@ -4765,6 +4869,7 @@
         school.hidden=!p.peek;
       }
       if (whale && whale.hidden===!!(song && p.peek)) whale.hidden=!(song && p.peek);
+      if (aida && aida.hidden===!!(p.visit && p.peek)) aida.hidden=!(p.visit && p.peek);
       if (lastSelection!==tide.koi) {
         lastSelection=tide.koi;
         fishButtons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===tide.koi)));
@@ -4818,6 +4923,7 @@
         if(wave && (wave.age+=dt)>1.6) wave=null;
       }
       p.moving=!!(stop || keys.size || dx || dz || drag);
+      if(sentAt!==null)GardenPath.floatBoat(p.visit,quiet || now>=until ? 2 : time-sentAt);
       if (before!==p.z) soundStones(cross(before,p.z));
       status();
       paint(p,time,wave,berth);
@@ -4829,7 +4935,7 @@
     // Never expose all three targets in the top-left corner above Exit.
     function positionFish() {
       if (p.peek) fishButtons.forEach((b,i)=>{
-        const k=GardenPath.koi(i,time);
+        const k=GardenPath.koi(i,time,p.visit);
         b.style.transform="translate("+k.x*width+"px,"+k.y*height+"px) translate(-50%,-50%)";
       });
     }
@@ -4839,6 +4945,13 @@
       width=w; height=h;
       positionFish();
       berth=GardenPath.dock(w,h);
+      if(p.visit){
+        const leaf=GardenPath.leaf(w,h);
+        p.visit.leaf={...leaf,scale:leaf.size/Math.min(w,h)};
+        aida.style.left=leaf.x*100+"%";
+        aida.style.top=leaf.y*100+"%";
+        aida.style.width=aida.style.height=leaf.size+"px";
+      }
       // Leave the three koi, their boat and their tap targets undisturbed.
       if(whale && song) {
         const wide=w>=h*1.2;
@@ -4863,14 +4976,37 @@
       cancelAnimationFrame(frame); frame=0;
       status();
     }
+    function settleBoat() {
+      if(sentAt!==null)GardenPath.floatBoat(p.visit,2);
+      sentAt=null;
+    }
+    if(p.visit) {
+      const name=()=>aida.setAttribute("aria-label",tr(state.waiting.lantern ? "Aidaの紙舟をもう一度流す" : "Aidaと紙舟を流す"));
+      name();
+      listen(aida,"click",()=>{
+        if(!active || !p.peek || !state.waiting)return;
+        state.waiting.lantern=meeting;
+        name();
+        const v=p.visit;
+        v.lag=quiet ? 0 : Audio.waterOffset(true);
+        sentAt=time;
+        sung=false;
+        wave=quiet ? null : {x:v.leaf.x,y:v.leaf.y+.34*v.leaf.size/height,age:0,fish:-1};
+        const tree=v.escort ?? 0;
+        ring(meeting.hz,[{tree,at:0,voice:"rain"},{tree,at:.56+v.lag,voice:meeting.to==="A"?"reply":"water"}]);
+        status();wake();
+      });
+    }
     function touchWater(x,y,picked) {
       sung=false;
       const w=canvas.clientWidth, h=canvas.clientHeight;
-      const positions=[0,1,2].map(i=>GardenPath.koi(i,time));
+      const positions=[0,1,2].map(i=>GardenPath.koi(i,time,p.visit));
       const unit=Math.min(w,h);
       const fish=picked ?? positions.findIndex((k,i)=>
         Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,unit*.093) ||
         (p.carried.includes(i) && Math.hypot((x-k.x)*w,(y-k.y)*h+unit*.091)<=Math.max(22,unit*.033)));
+      // Hit-test the pose the player saw before settling the escort.
+      settleBoat();
       wave={ x, y, age:0, fish };
       touchedFish=fish>=0;
       if(touchedFish) { tide.koi=fish; status(); }
@@ -4880,6 +5016,7 @@
       whale.setAttribute("aria-label",tr("水底の鯨を呼ぶ"));
       listen(whale,"click",()=>{
         if(!p.peek || !p.whale)return;
+        settleBoat();
         sung=true;
         wave={x:p.whale.x,y:p.whale.y,age:0,fish:-1,song:true};
         ring(song.hz,Inlet.phrase(song.stones));
@@ -4891,14 +5028,14 @@
       button.setAttribute("aria-label",koiLines[i]+"　"+fish.hz+" Hz");
       listen(button,"click",()=>{
         if (!p.peek) return;
-        const k=GardenPath.koi(i,time);
+        const k=GardenPath.koi(i,time,p.visit);
         touchWater(k.x,k.y,i);
       });
     });
     listen(follow,"click",()=>{
       const walking=!!stop;
       rest();
-      if(p.peek) { p.peek=false; wave=null; }
+      if(p.peek) { settleBoat(); p.peek=false; wave=null; }
       else if(!walking) {
         stop=target(p);
         if(quiet) {
@@ -4996,6 +5133,7 @@
     label.focus({preventScroll:true});
     return () => {
       active=false; rest();
+      if(aida)aida.hidden=true;
       if(ripples){ripples.hidden=true;ripples.replaceChildren();}
       for(const remove of release) remove();
       canvas.width=canvas.height=1;
@@ -5496,23 +5634,23 @@
   const Passage = (() => {
     const gardens = [
       { hz: 174, name: "深苔の庭", verse: "灯籠をくぐった蛾の影が、苔の上でひとつ増えた。", echo: "親指の腹に、夜露に濡れた苔の感触がある。",
-        homecoming: "苔の上に、私の指のかたちの夜露。" },
+        homecoming: "苔の上に、私の指のかたちの夜露。", reply:"紙舟の底に、苔を踏んだ小さな足跡がふたつ。" },
       { hz: 285, name: "枯山水", verse: "三つの石の向こうで、砂紋が一筋だけほどけていく。", echo: "机の白い埃に、砂紋の続きがある。",
-        homecoming: "白い砂に、さっきの線を引き足した。" },
+        homecoming: "白い砂に、さっきの線を引き足した。", reply:"白砂に舟の跡。途中から、私の足跡と並んでいる。" },
       { hz: 396, name: "竹の庭", verse: "短冊が裏返るたびに、竹の奥で誰かが息を吸う。", echo: "耳の奥で、さっきの風鈴が一度だけ鳴った。",
-        homecoming: "風鈴の舌に、私の息がまだ残っている。" },
+        homecoming: "風鈴の舌に、私の息がまだ残っている。", reply:"舟をひらく。あの短冊の裏に「おかえり」。" },
       { hz: 417, name: "水の庭", verse: "飛石に足をのせる。水の底を、雲が逆さに流れていく。", echo: "袖口から、一滴。床に落ちる音がしない。",
-        homecoming: "袖から落ちた一滴が、今ごろ池に届いた。" },
+        homecoming: "袖から落ちた一滴が、今ごろ池に届いた。", reply:"舟から一滴、袖に戻る。あの子の手の温度だ。" },
       { hz: 528, name: "新緑の庭", verse: "Aidaのふるさと。松の間から、月へ続く石がひとつ浮いた。", echo: "掌をひらくと、松葉が二本、月の色に光った。",
-        homecoming: "松葉を一本、Aidaに。もう一本は、私の手に。" },
+        homecoming: "松葉を一本、Aidaに。もう一本は、私の手に。", reply:"舟の中に松葉が一本。私のと合わせると、もとの二股に。" },
       { hz: 639, name: "露地", verse: "水鉢の縁に片手を置く。障子の向こうでも、手が上がる。", echo: "暗い画面の向こうで、障子が一枚、すっと開いた。",
-        homecoming: "障子の向こうで、誰かが手を振り返した。" },
+        homecoming: "障子の向こうで、誰かが手を振り返した。", reply:"紙舟を灯に透かす。障子の向こうで振った、あの手だ。" },
       { hz: 741, name: "石の庭", verse: "立石の影が重なった。あいだに、靴一足ぶんの夕焼け。", echo: "靴の中で、あたたかい小石がひとつ転がった。",
-        homecoming: "靴から出した小石に、夕日が残っていた。" },
+        homecoming: "靴から出した小石に、夕日が残っていた。", reply:"舟の重しは、あの小石。手にのせると、夕日が沈んだ。" },
       { hz: 852, name: "雲上の庭", verse: "遠い島から橋の軋む音。足裏にはまだ、硬い土がある。", echo: "机の下で、朱い橋の板が小さく軋む。",
-        homecoming: "橋板が一枚、私の歩幅を覚えていた。" },
+        homecoming: "橋板が一枚、私の歩幅を覚えていた。", reply:"舟が橋の下を通る。私の歩幅で、板が順に鳴る。" },
       { hz: 963, name: "光の庭", verse: "空に月はひとつ。水の底で、もうひとつが目を開く。", echo: "瞼を閉じたまま、水の底の月が見える。",
-        homecoming: "まばたきのたびに、水底の月も目を閉じる。" }
+        homecoming: "まばたきのたびに、水底の月も目を閉じる。", reply:"舟をひらく。折り目の中で、水底の月が目を覚ました。" }
     ];
     const scenes = [
       { art: "listen", hz: 396, x: 61, y: 32, title: "笹の葉の下で",
@@ -5581,6 +5719,7 @@
     const canBoard = [ride, grove, score, reflection, $("forest-sky"), $("forest-keys"), $("forest-notes"), $("forest-hint"), ...keys].every(Boolean);
     const readDive = $("path-read");
     const wander = $("path-wander"), stroll = $("stroll"), strollSound = $("stroll-sound");
+    const walkLinks=wander?.parentElement, afterWalk=wander?.nextElementSibling;
     const canWalk = !!($("stroll-scene")?.getContext && wander && stroll && strollSound && $("stroll-exit"));
     let stopStroll, beforeStroll, shore;
     // Back at the waterline means the place we just left. Keep only the
@@ -5588,7 +5727,8 @@
     function approachWater(from,previous,camera) {
       if (outing) return leave();
       shore={from,previous:{...previous,drawing:null},camera,step,selected,inspecting,walkHz};
-      selected=gardens.find(g=>g.hz===(from==="pond" ? 528 : 417));
+      // A stop at the water cannot replace a note explicitly chosen on the map.
+      selected=pickedGarden || gardens.find(g=>g.hz===(from==="pond" ? 528 : 417));
       step=6;
       show("walk");
     }
@@ -5636,7 +5776,15 @@
       $("stroll-exit").textContent = tr(previous.mode === "walk" && step === 0 ? "竹林の物語" : "小径へ戻る");
       soundLabel();
       const ring = (hz, notes) => play(notes, !!notes, hz);
-      try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, ring, tide, gift, camera, previous.drawing, !!outing); }
+      // A visit before either door has been crossed must not reveal the
+      // other shore. Replaying a launch keeps the original paper and pitch.
+      // On the homeward path the newly chosen garden is for the next dive.
+      const garden=(outing && pickedGarden) || state.garden;
+      const meeting=(edge || outing) && state.waiting && (state.waiting.lantern || {
+        to:state.waiting.covered ? "A" : "zero_hold", hz:garden?.hz || 528,
+        reply:garden?.reply || "舟をひらく。私の字で「迎えに来たよ」。"
+      });
+      try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, ring, tide, gift, camera, previous.drawing, !!outing, meeting); }
       catch (_) { stopStroll = null; }
       if (!stopStroll) {
         wander.disabled = true;
@@ -5650,7 +5798,7 @@
     if (canWalk) {
       wander.onclick = () => {
         if (active() && !wander.hidden && !beforeStroll) {
-          const pond=mode==="walk" && step>6 && (state.whale || state.ripples);
+          const pond=mode==="walk" && step>6;
           enterStroll(origin(),pond ? {z:GardenPath.middle,peek:true} : null);
         }
       };
@@ -5749,7 +5897,8 @@
       train.textContent = tr(gift ? "森を再訪する" : "三拍を森へ届ける");
       bridge.hidden = !canWalk || wander.disabled || !tide.lights;
       dive.hidden = !full;
-      dive.textContent = tr(outing ? "地下に戻る" : "水の庭から沈む");
+      dive.textContent = tr(outing ? "地下に戻る" :
+        pickedGarden && pickedGarden.hz !== 417 ? "選んだ音と沈む" : "水の庭から沈む");
     }
     function land(i) {
       if (mode !== "inlet") return;
@@ -6133,14 +6282,20 @@
       grid.hidden = !atlas;
       viewpoints.hidden = !visiting || scene.hz !== 528;
       const reunion=home && canWalk && !wander.disabled && (state.whale || state.ripples);
+      const offer=home && canWalk && !wander.disabled && state.waiting;
       if (canWalk) {
-        wander.hidden = !!wander.disabled || (!reunion && !(mode === "walk" && step === 0) && viewpoints.hidden);
-        wander.textContent=tr(!reunion ? "528の庭を歩く" : state.whale ? "鯨のいる池へ" : "波紋の池へ");
+        // Keep the one pond control in sight even below a long ending or
+        // with enlarged reading text. The two ways onward stay in the copy.
+        if(offer && wander.parentElement!==frame)frame.appendChild(wander);
+        else if(!offer && walkLinks && wander.parentElement===frame)walkLinks.insertBefore(wander,afterWalk);
+        wander.hidden = !!wander.disabled || (!offer && !reunion && !(mode === "walk" && step === 0) && viewpoints.hidden);
+        wander.textContent=tr(reunion ? (state.whale ? "鯨のいる池へ" : "波紋の池へ") :
+          offer ? "Aidaの待つ池へ" : "528の庭を歩く");
       }
       if (atlas) fillGrid();
       if (!atlas) {
         if (viewpoints.hidden) showPicture(visiting ? scene.hz : scene.art, tr(visiting ? scene.name : scene.alt));
-        touch.hidden = visiting || crossing;
+        touch.hidden = visiting || crossing || !!offer;
         touch.style.left = (scene.x || 50) + "%";
         touch.style.top = (scene.y || 50) + "%";
         touch.setAttribute("aria-label", tr(visiting ? scene.name : scene.action));
@@ -6234,7 +6389,7 @@
       if (mode === "visit") {
         shore = null;
         selected = inspecting;
-        if (outing) pickedGarden = selected;
+        pickedGarden = selected;
         walkHz = selected.hz;
         show("walk", false);
         play();
@@ -7799,6 +7954,11 @@
       }
       keepsake(t,hunt);
       lamps(hunt,t,pulse);
+      for(let i=0;i<doors.length;i++) {
+        if(!doors[i].lamp)continue;
+        const at=screen(map.gates[i]);
+        paperBoat(c,at.x,at.y-unit*.94,Math.max(10,Math.min(28,unit*.66)),doors[i].lamp.to,t);
+      }
       traveler(p,t);
       for(let i=0;i<44;i++){
         const x=w*((i*.4353)%1)+unit*.38*sin(t*.34+i)+shift*.55;
@@ -8068,16 +8228,17 @@
         Hollow.memoryNames[button.getAttribute("data-fragment")] : labelsForPlace[index] || "振り向く";
       const name=tr(short || "記憶 {n}",{n:i+1});
       const effect=consequence(button,index);
+      const lamp=room.id==="zero" && state.lantern && DATA.nodes.zero.choices[index]?.to===state.lantern.to ? state.lantern : null;
       const label=document.createElement("button"),title=document.createElement("span");
       label.type="button"; title.textContent=name;
       label.appendChild(title);
-      label.setAttribute("aria-label",name+"　"+lead.textContent+(effect ? "　"+effect : ""));
+      label.setAttribute("aria-label",name+"　"+lead.textContent+(lamp ? "　"+tr("Aidaの紙舟") : "")+(effect ? "　"+effect : ""));
       label.toggleAttribute("data-locked",locked);
       const color=locked?"#acaebb":hue[i%hue.length];
       label.style.setProperty("--beam",color);
       label.addEventListener("click",()=>walkTo({kind:"gate",i}));
       labels.appendChild(label);
-      return {button,label,locked,color,name,index,effect,lead:lead.textContent,sub:sub?.textContent||"",
+      return {button,label,locked,color,name,index,effect,lamp,lead:lead.textContent,sub:sub?.textContent||"",
         skip:button.classList.contains("echo-skip"),languageNote:button.querySelector(".hz-language-tag")?.textContent,
         lang:lead.lang,subLang:sub?.lang};
     }
@@ -8104,7 +8265,8 @@
       stop();
       sleepFrame();
       pond.hidden=!Passage?.canVisit();
-      label($("soundings-shore"),tr(hunt.found.length===3 ? "鯨のいる池へ" : hunt.found.length ? "波紋の池へ" : "石橋の池に寄る"));
+      label($("soundings-shore"),tr(hunt.found.length===3 ? "鯨のいる池へ" : hunt.found.length ? "波紋の池へ" :
+        state.waiting ? "Aidaの待つ池へ" : "石橋の池に寄る"));
       panel.open=false;
       waterPanel();
       const here=$("soundings-memory"),find=$("soundings-find");
@@ -8145,6 +8307,11 @@
           n.replaceChildren(title);
         }
         body.textContent=d.lead;if(d.lang)body.lang=d.lang;
+        if(d.lamp){
+          const boat=document.createElement("small");
+          boat.textContent=tr("Aidaの紙舟");boat.lang=document.documentElement.lang;
+          body.appendChild(boat);
+        }
         if(d.sub && !d.effect){
           const small=document.createElement("small");
           small.textContent=d.sub;if(d.subLang)small.lang=d.subLang;
@@ -8863,7 +9030,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e84.1", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e85", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -8882,7 +9049,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e84.1", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e85", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -8944,6 +9111,7 @@
   }
   // E57: 実行状態の初期化を restart から分離＝forgetAll が wipe と同期で呼ぶ（遅延 restart が世代で飛んでも消した記憶を書き戻さない）。
   function clearRun() {
+    state.lantern = null;
     state.garden = null; state.fromGarden = null;
     state.forest = null; state.fromForest = null;
     state.inlet = null; state.fromInlet = null; state.whale = null; state.ripples = null;
@@ -8993,7 +9161,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e84.1", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e85", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
