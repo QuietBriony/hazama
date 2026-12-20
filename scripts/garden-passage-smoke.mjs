@@ -319,12 +319,12 @@ const { GardenPath, Inlet } = harness();
 // Exercise the actual painter without a rasterizer. At rest the second frame
 // must keep its moving targets without retracing the whole bridge.
 {
-  let lines=0;
+  let lines=0, images=0;
   const skip=()=>{}, gradient=()=>({addColorStop:skip});
   function canvas() {
     const image={width:390,height:844,getContext:()=>ctx};
     const ctx={canvas:image,createLinearGradient:gradient,createRadialGradient:gradient,
-      lineTo(){lines++;},moveTo:skip,arc:skip,ellipse:skip,rect:skip,clip:skip,drawImage:skip,
+      lineTo(){lines++;},moveTo:skip,arc:skip,ellipse:skip,rect:skip,clip:skip,drawImage(){images++;},
       beginPath:skip,closePath:skip,fill:skip,stroke:skip,fillRect:skip,clearRect:skip,
       translate:skip,rotate:skip,scale:skip,save:skip,restore:skip,bezierCurveTo:skip,quadraticCurveTo:skip};
     return image;
@@ -338,15 +338,21 @@ const { GardenPath, Inlet } = harness();
     tune:"first",inlays:[],carried:[]};
   let time=0;
   function frame(changes={}) {
-    lines=0;
+    lines=images=0;
     paint(Object.assign(p,changes),time+=.1,null,GardenPath.dock(screen.width,screen.height));
     return lines;
   }
-  const start=frame(), hand=p.hit.y, marks=p.inlays.slice();
+  const start=frame(), hand=p.hit.y, marks=p.inlays.slice(), firstPass=images;
   assert.ok(marks.length);
   assert.ok(frame()<start/2);
+  assert.ok(images<firstPass/2,"a still view reuses the reflections as well as the bridge");
   assert.notEqual(p.hit.y,hand);
   assert.deepEqual(p.inlays,marks);
+  const center=p.hit.x;
+  frame({x:.5});
+  assert.ok(p.hit.x<center,"a sideways step invalidates the reflected view");
+  frame({x:0});
+  assert.equal(p.hit.x,center);
   frame({moving:true,z:4.5});
   assert.ok(p.inlays.length && p.inlays.every(m=>m.stone.z>4.5));
   frame({moving:false});
@@ -370,8 +376,59 @@ const { GardenPath, Inlet } = harness();
   frame();
   frame({peek:false,yaw:Math.PI});
   assert.ok(p.inlays.length && p.inlays.every(m=>m.stone.z<4.5));
+
+  // The optional crossing painting follows one koi. Maps, quick exits and
+  // the text-only path must never inherit a previous stroke.
+  const wake=canvas(), pending=new Map(), poses=[];
+  let serial=0;
+  const fx={
+    GardenPath, $:id=>id==="path-wake" ? wake:null, document:{hidden:false},
+    step:6, selected:null, inspecting:false, walkHz:0, shore:null, inletOrigin:null,
+    performance:{now:()=>0}, Preferences:{readingComfort:false}, REDUCED:false,
+    requestAnimationFrame(fn){ pending.set(++serial,fn); return serial; },
+    cancelAnimationFrame(id){ pending.delete(id); },
+    paintKoi(c,i,x,y,a,size){ poses.push({i,x,y,size}); }
+  };
+  const stroke=js.match(/    let diveFrame=0;[\s\S]*?\n    \}/)[0];
+  const back=js.match(/    function returnToShore\(\) \{[\s\S]*?\n    \}/)[0];
+  const [paintCrossing,returnToShore]=vm.runInNewContext('"use strict";\n'+stroke+"\n"+back+"\n[crossingKoi,returnToShore]",fx);
+  const advance=now=>{
+    const [[id,fn]]=pending;
+    pending.delete(id); fn(now);
+  };
+  paintCrossing(-1);
+  assert.equal(wake.hidden,true);
+  for(const i of [0,1,2]){
+    paintCrossing(i);
+    assert.equal(wake.hidden,false);
+    assert.equal(poses.at(-1).i,i);
+    const start=poses.at(-1);
+    advance(620); advance(1400);
+    assert.ok(poses.at(-1).size<start.size && poses.at(-1).y>start.y);
+    assert.equal(pending.size,0);
+  }
+  paintCrossing(2); paintCrossing(-1);
+  assert.ok(wake.hidden && !pending.size);
+  for(const from of ["pond","inlet"]) {
+    const original={from,step:2,walkHz:741,selected:{hz:741},inspecting:true};
+    Object.assign(fx,{shore:original,enterStroll:skip,openInlet:skip,step:6,walkHz:0});
+    paintCrossing(0); advance(120); returnToShore();
+    assert.ok(wake.hidden && !pending.size,"returning to "+from+" stops the crossing immediately");
+    assert.equal(fx.shore,null);
+    for(const key of ["step","walkHz","selected","inspecting"]) assert.equal(fx[key],original[key]);
+  }
+  for(const [pref,key] of [[fx.Preferences,"readingComfort"],[fx,"REDUCED"]]) {
+    pref[key]=true;
+    const before=poses.length;
+    paintCrossing(1);
+    assert.ok(!wake.hidden && !pending.size && poses.length===before+1);
+    pref[key]=false;
+  }
+  wake.getContext=()=>null;
+  paintCrossing(0);
+  assert.ok(wake.hidden && !pending.size);
 }
-console.log("528 stroll smoke PASS (banks, deck, guide, three koi, cached scenery, stone targets, canvas fallback)");
+console.log("528 stroll smoke PASS (banks, deck, guide, three koi, crossing, cached reflections, stone targets, canvas fallback)");
 
 // The landing order is a musical phrase, including when several seeds share an island.
 assert.deepEqual(Array.from(Inlet.bridge(Inlet.empty(),null).stones,s=>[s.tree,s.z,s.answer]),

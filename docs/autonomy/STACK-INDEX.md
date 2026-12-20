@@ -21,6 +21,8 @@ Hazama を触る agent が最初に読む構造マップ。
 
 ## Current Loop（没入版）
 
+E86「月をくぐる」。表紙と庭、地下に月と水面の意匠を通した。`paintGarden` は停止時に遠い側の映り込みを既存の背景に描き、Aidaと舟より手前を動かす。`Passage.crossingKoi` は選んだ鯉だけを水の穴に描く。地図、岸、本文、地下へ移ると描画を止める。横向きの短い画面では本文と選択肢を左右に分ける。[試遊手順](../playtest/gardens-e72.md#水の都)
+
 E85「Aidaの紙舟」。池でAidaに触れたときだけ `state.waiting.lantern` に門・音・一節を預ける。`waitingScene` が次の零章で `state.lantern` に渡し、五つの水門で一度返して消す。保存対象外。`Passage` は地図で明示した庭の音を池と入江の既定音より優先する。`GardenPath.floatBoat` は `Audio.waterOffset(true)` の一拍分だけを参照し、描画と鯉の判定をそろえる。[試遊手順](../playtest/gardens-e72.md#もう一つの岸)
 
 E84.1。起動に必要な6件を保存した後、`sw.js` の `precacheOptional` が背景などを同時に4件まで保存する。一部が抜けたときだけ不足分を一度再取得する。最初のGETでこの処理を継続し、応答は画像の保存完了を待たない。
