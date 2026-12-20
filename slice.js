@@ -1549,6 +1549,14 @@
     });
 
     const choiceDelay = Preferences.walk ? 0 : instant ? 150 : delay + 220;
+    // Keep the first page keyboard-scrollable, including a return from the
+    // garden. WebKit can still report the button in the just-closed dialog.
+    if (id === "zero" && landFocus && !Preferences.walk) {
+      const active = document.activeElement;
+      if (active === document.body || active?.closest("dialog:not([open])")) {
+        sceneEl.focus({ preventScroll: true });
+      }
+    }
     window.setTimeout(() => {
       if (myToken !== revealToken) return;
       // E27: 通常到達なら早送りハンドラを畳む（choices 表示後の scene タップで二重描画しない）。
@@ -9467,7 +9475,9 @@
       }
       if(!ending && !failed) {
         sceneEl.scrollTop=0;syncReadingControl();
-        resume.focus({preventScroll:true});
+        // The book opens at the first line. Let Page Down work immediately
+        // after using the keyboard to read, including Escape from the lake.
+        (landFocus ? sceneEl : resume).focus({preventScroll:true});
       }
     }
     const api={arrive,finish,sound};
@@ -9845,7 +9855,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e88", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e89", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -9864,7 +9874,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e88", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e89", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -9903,6 +9913,9 @@
     if (entered) return;
     entered = true;
     stopTitleAmbient();              // 表紙の生成ループを止め、深度信号（降下）へ明け渡す
+    // The cover follows the book in DOM order. Leaving its last button
+    // focused takes the next Tab out of the game, even after it goes inert.
+    if (gateEl.contains(document.activeElement)) document.activeElement.blur();
     gateEl.classList.add("gone");
     // E6(監査): enter 後はゲートボタンをタブ順から外す（不可視 opacity:0 のまま残ると
     // キーボードの Tab が最初の選択肢でなく見えないボタンへ着地し、focus が迷子になる）。
@@ -9977,7 +9990,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e88", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e89", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
