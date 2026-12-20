@@ -2254,6 +2254,21 @@ body.in-hollow .hz-bg * { animation-play-state:paused !important; }
 #hollow button:hover,#soundings button:hover { border-color:#ffe6b3; }
 #hollow button:focus-visible,#soundings button:focus-visible { outline:2px solid var(--lamp); outline-offset:2px; }
 #hollow button:active, #soundings button:active { box-shadow:inset 0 0 22px #add3d83b; }
+#hollow #hollow-recall {
+  max-width:100%; margin:1px auto -5px; padding:3px 11px; line-height:1.35;
+  font:calc(.84rem * var(--reading-scale))/1.4 var(--serif); letter-spacing:.03em;
+  color:#bbeee6; background:radial-gradient(ellipse,#11445975,transparent 72%); border:0;
+}
+#hollow-recall::before {
+  content:""; width:.94em; height:.94em; border-radius:50%; flex:none;
+  box-shadow:inset .29em -.17em #ffdf9e; transform:rotate(-19deg);
+}
+#hollow-recall::after { content:""; width:.42em; height:.42em; border:solid currentColor; border-width:1px 1px 0 0; transform:rotate(45deg); }
+#hollow-line[data-past] { color:#bbf7ef; }
+#hollow-line[data-past] ~ #hollow-recall::before { background:#ffdf9e; }
+@media (hover:hover) {
+  #hollow #hollow-recall:hover { color:#ffecbd; }
+}
 @media(hover:hover) {
   #stroll header button:hover, #stroll .stroll-actions button:hover,
   #stroll-inlet:hover #stroll-board, #hollow :is(#hollow-guide,#hollow-take):hover:enabled {
@@ -2444,7 +2459,7 @@ html:lang(en) #hollow-chapter { letter-spacing:0; text-wrap:balance; }
 #soundings #soundings-song { margin:.6em 0 1em; color:#b4e6de; }
 #soundings p, #soundings-doors small { font-size:calc(.87rem * var(--reading-scale)); }
 #soundings-doors .gate-effect { font-size:calc(.85rem * var(--reading-scale)); color:var(--lamp); }
-#soundings-doors button span, #soundings-journal ol { font-size:calc(.93rem * var(--reading-scale)); }
+#soundings-doors button span { font-size:calc(.93rem * var(--reading-scale)); }
 #soundings-doors button:has(.echo-name) { grid-template-columns:minmax(3.4em,22%) auto; }
 #soundings-doors button .echo-name { font-size:.84rem; }
 @media (max-width:720px) {
@@ -2475,13 +2490,100 @@ html:lang(en) #hollow-chapter { letter-spacing:0; text-wrap:balance; }
 #soundings-memory p { margin:.28rem 0 .65rem; }
 #soundings-find { color:var(--lamp); border-color:#cead6d8a; font-size:.9rem; }
 #soundings-find::before { content:"✦"; margin-right:.55em; }
-#soundings-journal { margin:0 0 1rem; background:#061729a3; border:1px solid #b8e7ea26; border-radius:9px; }
-#soundings-journal summary { cursor:pointer; color:var(--lamp); font-size:.9rem; line-height:1.6; padding:.71rem 14px; min-height:44px; }
-#soundings-journal summary:focus-visible { outline:2px solid var(--lamp); outline-offset:2px; }
-#soundings-journal ol { padding:0; margin:0 14px .88rem; list-style:none; line-height:1.58; font-size:.89rem; }
-#soundings-journal p { margin:0 14px .66rem; font-size:.77rem; }
-#soundings-journal b { display:block; color:var(--foam); font-size:.8rem; font-weight:400; }
-#soundings-journal li + li { border-top:1px solid #88cbd32b; margin-top:.7rem; padding-top:.7rem; }
+/* The journal and the last page share the same removable star. */
+.hz-night { display:grid; grid-template-columns:1.1fr 1fr; flex:none; gap:8px; }
+.hz-night .hz-chip.path-return {
+  min-width:0; white-space:normal; text-wrap:balance; line-height:1.38;
+  padding:.43em .45em .43em 2.1em; font-size:calc(.93rem * var(--reading-scale));
+}
+.hz-night .hz-chip.path-return::after { display:none; }
+.hz-knot-open {
+  display:grid; align-items:center; justify-content:center; grid-template-columns:auto minmax(0,1fr);
+  gap:10px; min-width:0; min-height:54px; padding:6px 8px 6px 12px; text-align:left;
+  color:#c5d9df; background:linear-gradient(135deg,#193449,#101d30 80%);
+  border:1px solid #bfa97b80; border-radius:6px; cursor:pointer;
+  font:calc(.75rem * var(--reading-scale))/1.36 var(--serif); touch-action:manipulation;
+}
+.hz-knot-open:disabled { opacity:.55; cursor:default; }
+.hz-knot-open:hover { border-color:#ffe2a9; }
+.hz-knot-open:focus-visible { outline:2px solid #ffe2a9; outline-offset:-3px; }
+.hz-knot-open span span { display:block; color:#ffe2a9; font-size:1.16em; overflow-wrap:anywhere; }
+#soundings-journal { margin:0 0 1rem; }
+.hz-knot {
+  flex:none; color:#f4ede0; border-radius:8px; border:1px solid #b399655c;
+  background:radial-gradient(ellipse at top left,#193850 0,transparent 78%),#071422;
+  line-height:1.56; letter-spacing:.025em;
+}
+.hz-knot :is(summary,header) {
+  display:grid; grid-template-columns:40px 1fr 12px;
+  gap:13px; align-items:center; padding:8px 16px 8px 12px; min-height:56px;
+  color:#afcdda; font-size:calc(.78rem * var(--reading-scale)); line-height:1.4;
+  list-style:none; border-radius:inherit; user-select:none; touch-action:manipulation;
+}
+.hz-knot summary { cursor:pointer; }
+.hz-knot summary::-webkit-details-marker { display:none; }
+.hz-knot summary::after {
+  content:""; width:8px; height:8px; border:solid #ffe2a9;
+  border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg);
+}
+.hz-knot[open] summary::after { transform:translateY(2px) rotate(225deg); }
+.hz-knot :is(summary,header) span span { display:block; color:#ffe3a6; font-size:1.22em; letter-spacing:.065em; }
+:is(.hz-knot,.hz-knot-open) svg { display:block; fill:none; stroke:currentColor; stroke-width:1.45; stroke-linecap:round; stroke-linejoin:round; }
+.knot-mark svg, .hz-knot-open svg {
+  width:38px; height:38px; padding:5px; box-sizing:border-box; color:#ffdc96;
+  background:radial-gradient(#73522a73,#0c1629 70%); border:1px solid #ffe3a6; border-radius:50%;
+  outline:1px dashed #ffdf9466; outline-offset:3px; box-shadow:0 0 20px #ffc46736;
+}
+.hz-knot-open svg { width:31px; height:31px; padding:4px; }
+#knot-book {
+  width:min(94vw,438px); max-width:calc(100vw - 16px); max-height:90dvh;
+  max-height:min(90dvh,100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px);
+  padding:0; margin:auto; box-sizing:border-box; overflow:hidden;
+  box-shadow:0 14px 60px #000a; border-color:#b39965b3;
+}
+#knot-book[open] { display:flex; flex-direction:column; }
+#knot-book::backdrop { background:#010917cf; }
+#knot-book header {
+  flex:none; grid-template-columns:40px 1fr auto;
+  background:linear-gradient(115deg,#18374a,#0b192a); border-bottom:1px solid #afcdda3b;
+  border-radius:7px 7px 0 0; padding:12px 14px;
+}
+#knot-book .knot-list {
+  min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  padding-top:10px; scroll-padding-block:min(18dvh,72px);
+}
+#knot-book.hz-knot header button { min-height:44px; padding:6px 11px; }
+:is(#soundings .hz-knot,#knot-book) p {
+  margin:4px 12px 10px; color:#c0d5e4; font:calc(.82rem * var(--reading-scale))/1.65 system-ui,sans-serif;
+}
+.hz-knot ol { margin:0 12px 2px; padding:0; font-size:calc(.93rem * var(--reading-scale)); list-style:none; }
+.hz-knot li {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  gap:10px; border-top:1px solid #88cbd32b; padding:10px 0; overflow-wrap:anywhere;
+}
+.hz-knot b { display:block; margin-bottom:3px; color:#9ae9dd; font-weight:400; font-size:.9em; }
+:is(#soundings .hz-knot,#knot-book) button {
+  display:flex; flex-direction:column; gap:3px; align-items:center; justify-content:center;
+  min-width:64px; min-height:56px; padding:6px; line-height:1.35; border-radius:6px;
+  font:calc(.77rem * var(--reading-scale))/1.4 system-ui,sans-serif;
+  color:#cae8f6; background:#13293c; cursor:pointer; border:1px solid #5b7a8e; touch-action:manipulation;
+}
+.hz-knot button svg { width:22px; height:22px; }
+:is(#soundings .hz-knot,#knot-book) button[data-tied] {
+  background:linear-gradient(150deg,#fff4cc,#e9bb78); border-color:#ffedbb; color:#221829;
+}
+.hz-knot :is(button,summary):focus-visible { outline:2px solid #ffe4a6; outline-offset:-2px; }
+@media (max-width:375px), (orientation:landscape) and (max-height:520px) {
+  .hz-night { gap:6px; grid-template-columns:1fr 1.06fr; }
+  .hz-night .hz-chip.path-return { font-size:calc(.85rem * var(--reading-scale)); padding-left:1.75em; }
+  .hz-night .hz-chip.path-return::before { left:.52em; }
+  .hz-knot-open { gap:7px; padding-inline:7px 4px; }
+  .hz-knot-open svg { width:25px; height:25px; padding:3px; }
+}
+@media (hover:hover) {
+  .hz-knot summary:hover { background:#c7edf807; }
+  .hz-knot button:hover { box-shadow:0 0 0 1px #ffdd96; }
+}
 #soundings .soundings-keys { font-size:.74rem; padding-top:1em; margin:1.3rem 0 0; border-top:1px solid #88cbd32b; }
 @media (pointer:coarse) { #soundings .soundings-keys { display:none; } }
 

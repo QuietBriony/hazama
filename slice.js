@@ -45,8 +45,8 @@
       return String(result).replace(/\{(\w+)\}/g, (match, key) => Object.hasOwn(values, key) ? String(values[key]) : match);
     }
     function line(source) {
-      if (language === "ja") return source;
-      return { ...source, t: text(source.t), _source: source.t, _lang: translated(source.t) ? "en" : "ja" };
+      if (language === "ja") return source.values ? { ...source, t: text(source.t,source.values) } : source;
+      return { ...source, t: text(source.t,source.values), _source: source.t, _lang: translated(source.t) ? "en" : "ja" };
     }
     function rate(item, base) {
       // 英文の文字数増加だけで待ち時間を倍増させない。元の段落の呼吸を上限にする。
@@ -1409,6 +1409,9 @@
     state.visits[id] = (state.visits[id] || 0) + 1;
     if (id === "zero") {
       descentEchoes.clear();
+      // The guide and the ending share this night's finds. Only the tied
+      // star crosses the next threshold, never the journal or a mirror key.
+      state.stars={seen:new Set(),tied:null,carried:state.stars?.tied || null};
       state.whale=null;
       state.ripples=null;
     }
@@ -1437,6 +1440,7 @@
     if (state.rank > state.legacy.maxRank) state.legacy.maxRank = state.rank; // 到達深度を持ち越す
     node = maybeForeignDrift(id, node);   // E8: 深い降下中にも稀に別の観測の痕跡が漂着（below 以外）
     node = waitingScene(id, node, arrival);
+    node = StarKnot.cross(id,node,arrival);
     // 庭から来た一回だけ。別の零章に移ると音を手放す。spiral には書かない。
     if (id === "zero") {
       state.garden = state.fromGarden || null;
@@ -1475,6 +1479,7 @@
       p.className = "hz-line " + (WHO_CLASS[line.who] || "") + (line.cross ? " cross" : "") + (line.foreign ? " foreign" : "");
       p.lang = line._lang || "ja";
       if (line.landing) p.setAttribute("data-landing", tr(line.landing));
+      if (line.knot) p.setAttribute("data-knot",line.knot);
       if (line.lamps) {
         p.className += " cove-light";
         for (let i=0; i<3; i++) if (line.lamps & (1<<i)) p.className += " lamp-" + i;
@@ -2162,6 +2167,7 @@
       Passage.open({ attuned, dive, surface });
     });
     if (Passage) choicesEl.appendChild(surface);
+    const knot = state.stars?.seen.size ? StarKnot.offer(surface) : null;
     const chip = document.createElement("button");
     chip.type = "button"; chip.className = "hz-chip";
     chip.textContent = tr("縁を画像で残す");
@@ -2180,6 +2186,7 @@
       if (myToken !== revealToken || !candidates.every((b) => choicesEl.contains(b))) return;
       candidates.forEach((b) => { b.disabled = false; });
       surface.disabled = false;
+      if(knot)knot.disabled=false;
       // E28: 縁（終端）でも二択を読める状態で focus 着地。
       if (landFocus && document.activeElement === document.body) candidates[0]?.focus({ preventScroll: true });   // E57: mouse/touch 後は着地しない
       queueA11yState();            // E57: 着地の発話の後ろに進行要約
@@ -6832,6 +6839,7 @@
       ["helm","舵を回す",["Y"]],
       ["shard","欠片を拾う",["S_casc","I","R","W","det_transparent"]]
     ];
+    const signFor=id=>signs.find(([, ,ids])=>ids.includes(id));
     // Short labels come from the fragment itself, never its position or truth.
     const memoryNames={
       J_soma:"水底の粒", N_soma:"残る火", H_reso:"雨の木", S_reso:"割れた月", E_casc:"氷の殻",
@@ -6892,7 +6900,7 @@
         if (Math.abs(x)>3 && (form===0||form===1||form===3)) link(viaWing?mid:wing,door,.82,true);
         return point(door.x,door.y+.52);
       });
-      const mark=signs.find(([, ,ids])=>ids.includes(id));
+      const mark=signFor(id);
       const bank=wings[(seed>>>4)&1];
       const relic=mark && {kind:mark[0],action:mark[1],x:bank.x*.914,y:bank.y+.11};
       return { id,seed,style,name,cue,labels,spawn,mid,gates,wells,stones,lanes,form,relic };
@@ -6999,8 +7007,210 @@
       const follow=.38+.5*clamp01((20-width/base)/10);
       return {unit,x:width/2-Math.sign(x)*Math.min(rail,reach*unit*follow)};
     }
-    return { places, memoryNames, plan, point, length, along, floor, route, move, baseUnit, camera };
+    return { places, memoryNames, signFor, plan, point, length, along, floor, route, move, baseUnit, camera };
   })();
+  // A star travels for one night, even if the player changes between text
+  // and walking. The five replies follow the chosen path, never screen order.
+  const StarKnot = (() => {
+    const paths=["deep","soma","reso","casc","other"];
+    const replies={
+      A:["錆びた糸を引く。月の裏で、小指が曲がる。","糸をほどく。掌に、小さな手の跡。","錆びた糸を、一滴の水がのぼる。「もしもし」","糸が切れた。両端で、同じ脈が打つ。","向こうの私が、糸の端を歯で切った。"],
+      J_soma:["あの一粒に、小さな口がある。「今、いい？」","舌の下にあの一粒。「今なら、話せるよ」","「あとで」が水に溶けた。「今、聞くよ」","一粒が割れた。「会い」のあとに「たい」。","あの一粒を、向こうの私が耳に当てた。"],
+      N_soma:["火を透かすと、指紋の中に小さな階段。","あの火に、冷えた足を二人ぶん寄せる。","火のくぼみに雨がたまる。まだ、ぬるい。","火の器が割れた。夜の端から朝がこぼれる。","向こうの私が火を吹く。こちらの指が熱い。"],
+      H_reso:["枝の上に雲はない。葉の裏から雨が降る。","幹に耳をつける。雨の音が骨を下りていく。","木の下を出たのに、肩ひとつだけ雨の中。","枝が折れた。折れた長さだけ、雨がやむ。","私が濡れた枝の下で、もう一人は傘を畳む。"],
+      S_reso:["月を八枚重ねる。どれにも同じ歯の跡。","八つの月を踏む。最後の一枚だけ、やわらかい。","コップを傾ける。八つの月が、ひと口に。","最後の継ぎ目を割る。月の中にも、夜。","八つの月を分け合った。手元に九つ目。"],
+      E_casc:["氷を拭う。中の灯りが、指先を追ってくる。","氷の殻に頬をつける。かすかに、歯車の音。","氷を伝う雫と、中を走る光がすれ違う。","氷が割れた。砕けた一片ずつが、まだ動く。","氷の向こうで、私が息を吹きかけている。"],
+      S_casc:["二人のあいだの光に、小さな結び目がある。","光の欠片を握る。握り返してくる。","二つの欠片が、水の中でだけぴたりと合う。","欠片をさらに割る。光の橋が一本増えた。","欠片の中で、向こうの私と背中が触れた。"],
+      E_other:["歩幅を測る。あの私は、私より半歩だけ幼い。","向こうの私が走る。私の息が切れていく。","踏まなかった水たまりに、私の靴の跡。","道を隔てた壁が崩れる。「やっと会えた」","選ばなかった私は、こちらの道を指さした。"],
+      M_other:["無数の指が示す一点に、私の指が足りない。","千の掌が重なる。いちばん下の手が汗ばむ。","水面に手を置く。千の私が岸へ着く。","殻が割れた。千の私はひとつの声で笑う。","私が手を引く。ひとりだけ、まだ触れている。"],
+      B:["月の裏で、ゆるんだ螺子を誰かが締める。","月が傾く。肩を入れると、また回りだす。","水車が月を回していた。小さな水車だ。","月の歯が一本欠けた。一拍休んで、動く。","私が眠るあいだ、あの私が月を回していた。"],
+      C:["鍵の刻みが、見直すたびに深くなる。","鍵を握る。手を開くと、家の匂いがする。","水に映すと、鍵が昔の形に戻った。","鍵が折れた。折れた先で、戸がひらく。","鍵穴を覗く。向こうの私も、目を細める。"],
+      E:["肩の高さの影に、一本だけ白い睫毛。","肩をすくめる。影の顎が、こつんと当たる。","雨の中、肩に並んだ影が傘を少し寄せる。","壁のひびから、肩の影だけが外へ抜けた。","私の肩にいた影の肩に、私が立っている。"],
+      F:["消えた道を鍵でなぞる。裏に、帰りの道。","戻れない一歩のぶん、鍵が重くなった。","流した鍵が、消えた道の角で曲がった。","最後の鍵が砕ける。水底に石畳が続く。","戻れなかった場所で、あの私が靴を脱ぐ。"],
+      G:["街の音をひとつずつ解く。最後に、自転車の鈴。","胸に耳を当ててもらう。「踏切が鳴ってる」","川を渡るのは、遠い商店街の閉店の鐘。","街の鐘が割れた。消えていた雀の声がする。","「おかえり」の声だけ、向こうの私に届いた。"],
+      H:["沈黙を開くと、言いかけた一音が残っていた。","黙って並ぶ。二人の喉が、一度だけ動く。","声のない口から、小さな泡が岸まで来た。","静けさが割れた。名前の最初の一音で。","私が黙る。向こうの私の口が、続きを言う。"],
+      I:["ぼやけた棚の端に、私の背丈を刻んだ傷。","棚の角だけは、今も額の高さにある。","雫の中でだけ、棚の本の題が読めた。","棚が落ちる。積もった埃の上に、栞が一枚。","ぼやけた棚の端を、向こうの私が支えていた。"],
+      J:["鎖の輪を数える。ひとつだけ、指輪だった。","膝を曲げると、遠くのブランコが地を蹴った。","水面をかすめて、空のブランコが虹を引く。","鎖が片方切れた。座板が、舟になる。","押していたのは私だ。乗っていたのも。"],
+      L:["白い光に目を凝らす。細い糸で縫った跡。","目を閉じると、白い月が瞼の重さになる。","白く灼けた視界に、雫の数だけ夜が戻る。","白い光が割れる。隙間に、見慣れた天井。","あの私が、眩しがる私に手で影をつくる。"],
+      N:["半拍遅い鐘の中に、もうひとつの振り子。","遅れてきた鐘が、胸の拍とぴたりと合う。","波紋が先に届く。半拍おいて、水が鳴る。","鐘が割れたあと、遅れていた一打が届く。","私が鐘を打つ半拍前に、あの私が振り向く。"],
+      O:["球をひらく。折り目の裏に、海の名前。","転がらなくなった世界に、両足がついた。","丸さを失った世界。水滴の中でだけ球になる。","世界の角が欠けた。そこから夜が明ける。","丸くない月を、向こうの私が膝に載せた。"],
+      Q:["繕った跡を裏返す。糸の色だけ、私が選んだ。","塞がった穴に、まだ指を通そうとしている。","繕った隙間から、細い水が歌っている。","縫い目を切る。残しておきたかった穴が戻る。","直された跡を、あの私が一針ずつほどく。"],
+      R:["地図から針を抜く。穴の向こうで灯りがつく。","地図の針を動かす。足の裏がちくりとする。","地図の穴に、描かれていない泉が湧いた。","地図を破る。針だけが、まだ空中にある。","同じ穴に、裏からも針が刺さっていた。"],
+      S:["私を読む目が、行の端で一度だけ迷った。","私を読む指が、肋骨を一段とばす。","水面が私を読み終えた。波が一枚めくれる。","一行を消す。私を読んでいた声がつかえる。","向こうで私を読む声に、私の訛りがある。"],
+      V:["内側から辿った糸が、私の袖口に出た。","世界が息を吸う。私の肋骨がひらく。","胸を通った水が、橋の下から流れ出す。","壁が崩れた。瓦礫の中に、私の乳歯がある。","壁の中で働く私に、あの私が弁当を届けた。"],
+      W:["揃った足跡に、つま先の向きが違うのが一つ。","背筋が伸びる。曲げた小指だけはそのまま。","整えた髪を、一滴の水が額へ引き戻す。","きれいに並んだ列を、私のくしゃみが崩した。","襟を直す私の横で、あの私が袖をまくる。"],
+      Y:["舵の軸に、何度も消した方角が刻んである。","舵を放す。指はまだ、曲がったままだ。","舵を切らずにいる。川が私のほうへ曲がる。","舵が折れた。折れた半分で水を掻く。","二人で舵を握る。舟はゆっくり円を描く。"],
+      Z:["織り目をひらく。裏側にも同じ夜が続く。","織物に腕を通す。私の寸法でできていた。","織物を水に浸す。私の糸だけが泳ぎ出す。","布が裂けた。ひと筋だけ、両岸をつないでいる。","向こうの私が横糸を通す。私は縦に残る。"],
+      det_mirror:["鏡を裏返す。銀を削った小さな覗き穴。","鏡の裏に手をつく。表の掌があたたかい。","鏡を水に沈める。左手だけが右手に戻る。","割れた鏡のひと欠片だけ、まだ夜が逆さだ。","鏡の裏で、もう一人が髪を結い直していた。"],
+      det_memory:["知らない夢の端に、私の縫い取りがある。","知らない夢から、膝の擦り傷だけ持ち帰る。","知らない夢の舟を、川はちゃんと家まで運ぶ。","夢が破れる。小さな寝息がこぼれた。","「その夢、返して」と、私の声で呼ばれた。"],
+      det_cothink:["二人の声をほどくと、短い息継ぎが三つ。","ひとつの言葉を、二人で片側ずつ持ち上げる。","二人ぶんの声が水を渡る。返るこだまは一つ。","声が割れた。同じ問いに、違う返事が出た。","私が考え終わる前に、隣の私が首を振った。"],
+      det_otherself:["暗がりを縁取ると、座れる幅の隙間があった。","隣の席が沈む。顔はまだ、暗くて見えない。","暗がりへ水をやる。二人ぶんの足跡が育つ。","暗がりを割ったのは、隣で剥く蜜柑の匂い。","あの私が席を詰める。もう一人ぶん、空く。"],
+      det_scar:["引き返した足跡の先に、小さな踵が重なる。","古い足跡を踏む。今の靴では、少し狭い。","引き返した足跡に、水がたまる。月が一列。","足跡の底が抜けた。下にも、来た道がある。","私が戻ったところから、あの私が歩き出す。"],
+      det_handoff:["頷いた数だけ、鐘の内側に私の名前。","頷く寸前で止めた。喉に、声の厚みが戻る。","水に頷きかけたら、波が横に首を振った。","頷きかけて、やめた。鐘のひびから「いや」。","向こうの私が頷くたび、私の声が近づいた。"],
+      det_memlock:["氷の記録に息を吹く。日付がひとつ進んだ。","凍った頁に、手の形の窓が開いた。","氷から溶け出した日付が、川をさかのぼる。","氷を砕く。閉じた本の中で紙が鳴る。","凍った頁に、あの私の指だけが挟まっている。"],
+      det_transparent:["透明な言葉を月にかざす。句点が星になる。","透き通った言葉が、舌の上で小さく溶ける。","水を通すと、消えた言葉に色が差した。","透明な言葉が割れた。中から長い手紙。","あの私の息で、透明な言葉が曇って読めた。"],
+      det_bedrock:["固い岩の年輪を数える。一晩ごとに一つ。","岩に腰をおろす。昔の私のくぼみがある。","岩の継ぎ目から、最初の夜の雨が湧いた。","岩がひらく。中には、まだ青い芽。","重ねた岩のもう片方を、あの私が支えていた。"],
+      det_eightview:["八つの窓の隅に、同じ蜘蛛の糸が光る。","八つの窓に掌を当てる。一枚だけ、ぬくい。","八つの窓を、同じ雨粒が順に下りていく。","窓が八枚とも割れた。風は一方向から来る。","八つの窓に七人の私。空いた窓から手が出た。"],
+    };
+    function cross(id,node,arrival) {
+      const stars=state.stars, knot=stars?.carried;
+      if(!knot)return node;
+      if(id==="A") {
+        const cue={who:"body",knot,t:"灯に結んだ「{star}」が揺れる。どの門へ連れていこう。",
+          values:{star:tr(Hollow.memoryNames[knot])}};
+        return {...node,lines:[...node.lines,cue]};
+      }
+      // The structural route can open onto a detour before B, and the body
+      // route is a surface choice. Both have committed at this point.
+      if(arrival?.from!=="A")return node;
+      stars.carried=null;
+      const t=replies[knot]?.[paths.indexOf(state.activeTrunk)];
+      return t ? {...node,lines:[{who:"body",t,landing:t,knot},...node.lines]} : node;
+    }
+
+    // A small engraving of the same object stands in the journal and moon.
+    const marks={
+      wire:"M3 14Q8 5 13 12T25 12M3 14Q10 21 14 12T25 12M3 14Q10 24 15 14T25 12M14 3L15 7 19 8 15 9 14 13 13 9 9 8 13 7Z",
+      swing:"M2 24L6 4H22L26 24M9 5L10 18M19 5L20 18M8 18H22L21 20H9ZM3 4H25",
+      tree:"M14 24V10M14 18L6 11M14 15L21 8M8 24Q14 22 20 24M7 15C0 14 2 6 8 7C8 0 20 1 20 6C28 6 26 16 20 15M3 18V21M23 17V20",
+      fire:"M14 3C18 9 11 10 18 14Q21 11 20 8C29 19 17 26 14 25C2 24 3 13 9 10Q8 14 11 15Q10 10 14 3ZM14 16Q8 23 14 25Q20 22 14 16Z",
+      grain:"M4 15Q14 30 24 15ZM10 24H18M14 3L15.3 7.7 20 9 15.3 10.3 14 15 12.7 10.3 8 9 12.7 7.7ZM5 6V7M22 12V13",
+      key:"M10 3A7 7 0 1 0 10.1 3ZM15 15L24 24M22 22L19 25M19 19L17 21M8 8L9 9",
+      ice:"M14 2L18 11 14 25 10 11ZM14 25L5 19 2 9 8 12M14 25L23 19 26 9 20 12M14 3V24",
+      other:"M4 24V12A10 10 0 0 1 24 12V24ZM14 8A3 3 0 1 0 14.1 8ZM8 23Q14 5 20 23",
+      moon:"M17 3A11 11 0 1 0 25 17A9 9 0 0 1 17 3ZM20 6V12M17 9H23",
+      bell:"M3 20C11 14 3 6 14 6S17 14 25 20ZM8 16H20M14 3V6M12 22Q14 26 16 22",
+      helm:"M14 5A9 9 0 1 0 14.1 5ZM14 2V26M2 14H26M5 5L23 23M5 23L23 5M14 11A3 3 0 1 0 14.1 11Z",
+      shard:"M6 7L19 3 24 14 11 25 4 14ZM19 3L14 15 11 25M4 14L14 15 24 14M6 7L14 15"
+    };
+    const mark=id=>marks[Hollow.signFor(id)?.[0]];
+    function icon(id) {
+      const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("viewBox","0 0 28 28");
+      svg.setAttribute("aria-hidden","true");
+      const path=document.createElementNS(svg.namespaceURI,"path");
+      path.setAttribute("d",mark(id)||"M14 3Q15 13 25 14Q15 15 14 25Q13 15 3 14Q13 13 14 3Z");
+      svg.appendChild(path);
+      return svg;
+    }
+    function offer(surface) {
+      const token=revealToken;
+      const dock=document.createElement("div");
+      dock.className="hz-night";
+      const button=document.createElement("button");
+      button.type="button";button.className="hz-knot-open";button.disabled=true;
+      const book=document.createElement("dialog");
+      book.id="knot-book";book.className="hz-knot";
+      book.setAttribute("aria-labelledby","knot-title");
+      button.setAttribute("aria-haspopup","dialog");
+      button.setAttribute("aria-controls",book.id);
+      surface.replaceWith(dock);
+      dock.append(surface,button,book);
+      const update=()=>{
+        const id=state.stars.tied;
+        const text=document.createElement("span");
+        text.textContent=tr("次の夜の星");
+        const title=document.createElement("span");
+        title.textContent=id?tr(Hollow.memoryNames[id]):tr("星を選ぶ");
+        text.appendChild(title);
+        button.replaceChildren(icon(id),text);
+      };
+      update();
+      button.onclick=()=>{
+        if(token!==revealToken || button.disabled || book.open || !button.isConnected)return;
+        journal(book,update);
+        book.showModal();
+      };
+      book.onclose=()=>{
+        if(token===revealToken && !book.open)button.focus({preventScroll:true});
+      };
+      return button;
+    }
+    function journal(box,changed) {
+      const stars=state.stars, token=revealToken;
+      const ending=box.tagName==="DIALOG";
+      box.ontoggle=null;
+      box.replaceChildren();
+      if(!ending)box.open=false;
+      box.hidden=!stars.seen.size;
+      if(box.hidden)return;
+      const make=(type,text="")=>{
+        const el=document.createElement(type);el.textContent=text;return el;
+      };
+      const head=make(ending?"header":"summary"), name=make("span"), intro=make("p"), list=make("ol");
+      const caption=ending ? tr("次の夜に結ぶ星") : tr("見つけた記憶　{n}件",{n:stars.seen.size});
+      const heading=make("span",caption);
+      heading.appendChild(name);
+      const badge=make("span");
+      badge.className="knot-mark";
+      head.append(badge,heading);
+      if(ending) {
+        heading.id="knot-title";
+        const close=make("button",tr("閉じる"));
+        close.type="button";
+        close.onclick=()=>box.close();
+        head.appendChild(close);
+      }
+      intro.textContent=tr("星をひとつ、次の夜へ。続けて沈むと、くぐった水門ごとに違う返事が届く。");
+      box.appendChild(head);
+      const pages=ending ? box.appendChild(make("div")) : box;
+      if(ending)pages.className="knot-list";
+      pages.append(intro,list);
+      const status=make("span");
+      status.setAttribute("role","status");
+      status.className="hz-sr-only";
+      box.appendChild(status);
+      const options=new Map();
+      function refresh() {
+        name.textContent=stars.tied ? tr(Hollow.memoryNames[stars.tied]) : tr("星を選ぶ");
+        badge.replaceChildren(icon(stars.tied));
+        for(const [id,button] of options) {
+          const active=id===stars.tied;
+          button.toggleAttribute("data-tied",active);
+          const action=tr(active?"星をほどく":"星を結ぶ");
+          button.lastChild.textContent=action;
+          button.setAttribute("aria-label",action+"　"+tr(Hollow.memoryNames[id]));
+        }
+      }
+      // Keep the tied star within reach on reopening, without moving a
+      // button under the player's finger while they are choosing.
+      const order=Array.from(stars.seen).reverse();
+      if(ending && stars.tied){
+        order.splice(order.indexOf(stars.tied),1);
+        order.unshift(stars.tied);
+      }
+      for(const id of order) {
+        const item=make("li"), body=make("span",tr(ECHO_BANK[id]));
+        const button=make("button");
+        button.type="button";
+        button.append(icon(id),make("span"));
+        button.onclick=()=>{
+          if(revealToken!==token || state.stars!==stars || !box.open || !box.contains(button))return;
+          stars.tied=stars.tied===id ? null : id;
+          refresh();
+          status.textContent=stars.tied ? tr("「{star}」を結んだ",{star:tr(Hollow.memoryNames[id])}) : tr("星をほどいた");
+          changed?.();
+        };
+        body.prepend(make("b",tr(Hollow.places[id][1])));
+        item.append(body,button);list.appendChild(item);
+        options.set(id,button);
+      }
+      refresh();
+      if(ending)return;
+      // Expanding the last line can put every action below the fold.
+      // Move only its own scroll area, just enough to reach the first star.
+      box.ontoggle=()=>{
+        if(!box.open || !box.isConnected || token!==revealToken)return;
+        const host=box.parentElement;
+        const top=host.querySelector("header").getBoundingClientRect();
+        const room=head.getBoundingClientRect().top-top.bottom-6;
+        const cut=list.firstElementChild.getBoundingClientRect().bottom-host.getBoundingClientRect().bottom+12;
+        if(room>0 && cut>0)host.scrollTop+=Math.min(room,cut);
+      };
+    }
+    return {cross,mark,journal,offer};
+  })();
+
   // The lake and the garden share one animal. Keep the same silhouette, fin
   // strokes and constellation marks when the traveller sees it in the pond.
   function lakeBrush(context) {
@@ -7176,6 +7386,7 @@
       dawn:    ["#141d31","#3d4262","#d27b72","#ffe7b5","#ffcd83","#79ada0"]
     };
     const [dark,water,mist,moon,gold,moss]=palettes[map.style];
+    let dial=null;
     const pi=Math.PI, tau=2*pi, {cos,sin}=Math;
     const layer=()=>document.createElement("canvas");
     const far=layer(), stone=layer();
@@ -7280,8 +7491,48 @@
         }
       }
     }
+    // Engrave the chosen object into the far shore's lunar clock. This is
+    // part of the existing sky buffer, so its reflection travels with it.
+    function moonKnot(x,y,r) {
+      const drawing=StarKnot.mark(map.knot);
+      if(!drawing || typeof Path2D!=="function")return;
+      c.save();c.translate(x,y);
+      const blush="#ffad8a",light="#ffebac";
+      for(const side of [-1,1]) {
+        c.save();c.scale(side,1);
+        const end=2.88*r;
+        glint(end,-.73*r,Math.max(2,r*.065),light);
+        for(let i=0;i<2;i++) {
+          c.beginPath();c.moveTo(.7*r,-.48*r);
+          c.quadraticCurveTo(1.7*r,r*(.6+i*.37),end,-.73*r);
+          finish(null,(i?blush:light)+"bc",Math.max(.65,r*.016));
+        }
+        for(let j=0;j<4;j++) {
+          const t=.29+.16*j,s=1-t;
+          const u=(.7*s*s+3.4*s*t+2.88*t*t)*r,v=(-.48*s*s+1.2*s*t-.73*t*t)*r;
+          const tip=v+r*[.49,.24,.42,.14][j];
+          stroke(u,v,u,tip,light+"ba",.7);
+          halo(u,tip,r*.29,blush,.65);
+          glint(u,tip,r*(j%2?.05:.079),light);
+        }
+        c.restore();
+      }
+      const R=r*.73;
+      oval(0,0,R,R,fade(-R,R,"#10213c",dark,"#503141"),light,Math.max(1,r*.018));
+      oval(0,0,R*.9,R*.9,null,blush+"93",.85);
+      halo(0,0,R*.96,blush,.28);
+      for(let i=0;i<4;i++) {
+        const u=cos(pi*.5*i)*R,v=sin(pi*.5*i)*R;
+        halo(u,v,r*.28,blush,.6);glint(u,v,.089*r,light);
+      }
+      c.scale(R/18,R/18);c.translate(-14,-14);
+      c.strokeStyle=light;c.lineCap="round";c.lineJoin="round";c.lineWidth=Math.max(1.3,19/R);
+      c.stroke(new Path2D(drawing));
+      c.restore();
+    }
     function heavens(W,L,X) {
       const Y=L*.578, R=Math.min(L*.271,w*.134);
+      if(map.knot)dial={origin:X-padX,y:Y,r:Math.max(22,R*.87)};
       const isNight=["tide","rain","moss","park","dawn"].includes(map.style);
       halo(X,Y,R*3.85,moon,.35);
       for(let i=0;i<230;i++) {
@@ -7326,6 +7577,7 @@
       if (map.id==="B" || map.style==="ember") {
         shape([X-R*.2,Y-R,X-R*.35,Y-R*.18,X+R*.22,Y+R*.14,X+R*.09,Y+R,X+R*.14,Y+R*.08,X-R*.43,Y-R*.2],dark);
       }
+      if(map.knot)moonKnot(X,Y,R);
     }
     function horizon(W,L,X) {
       const kind=map.style,tree=map.id==="H_reso";
@@ -7491,7 +7743,12 @@
       const ratioFar=fit(far,W,h,ratio);
       random=mulberry32(map.seed^0x589a);
       by(0,0,W,h,fade(0,L,dark,water,mist));
-      heavens(W,L,X);
+      // On short projections the middle roof can eclipse the moon.
+      // Hang its clock in the gap instead and move the reflection with it.
+      const mid=map.gates[Math.floor(doors.length/2)];
+      const crowded=map.knot && doors.length%2 && centreY+mid.y*rise-3.55*gateSize()<L*.82;
+      const clockX=crowded ? X+(doors.length===1 ? 3.1 : map.gates[(doors.length+1)/2].x/2)*unit : X;
+      heavens(W,L,clockX);
       const clouds=mulberry32(map.seed^0x8c4);
       for(let j=0;j<14;j++){
         const x=X+(j%2?1:-1)*L*(.07+clouds()),y=L*(.23+clouds()*.52);
@@ -7518,7 +7775,7 @@
       c.drawImage(far,0,0,far.width,line,0,0,far.width,line);
       c.restore();
       by(0,L,W,h-L,fade(L,h,water+"6c",water+"e6",dark,"#040d19"));
-      lakeLight(W,L,X);
+      lakeLight(W,L,clockX);
       by(0,L-1,W,1,moon+"63");
       for(let i=0;i<810;i++) {
         const t=rnd(1),y=L+(h-L)*t*t,x=rnd(W);
@@ -8118,6 +8375,18 @@
       c.lineTo(-.81+tail,-.57+tail);c.quadraticCurveTo(-.58,-.4,-.1,-.86);
       finish("#e6ab54","#4a2333",.016);
       const arm=.43+.046*stride;
+      if(map.knot && map.id==="A") {
+        // A light thread rises from the lantern. It slackens as the
+        // traveller comes to a stop. No extra animation clock or target.
+        const float=still?0:sin(time*2.6)*.073;
+        const sx=.77+float-.14*p.walk,sy=-1.36+float+.076*stride;
+        c.beginPath();c.moveTo(arm,-.67);
+        c.quadraticCurveTo(.92+float,-.68+.15*p.walk,sx,sy);
+        finish(null,"#ffb789",.041);
+        halo(sx,sy,.58,"#ff9566",.79);
+        oval(sx,sy,.21,.21,"#452c3a","#ffd488",.035);
+        glint(sx,sy,.18,"#fff4b3");
+      }
       stroke(.152,-.85,arm,-.684,"#542535",.144);
       oval(arm,-.696,.067,.077,"#ffd49a");
       c.save();c.translate(arm,-.68);c.rotate(breeze*1.6);
@@ -8451,6 +8720,7 @@
       camX=Math.min(frame.x+(w-playWidth)/2,playWidth-Math.max(outer*unit+gateMargin,p.x*unit+23));
       camY=centreY+(map.spawn.y-p.y)*rise*.53;
       const shift=-p.x*baseUnit*.119;
+      if(dial)dial.x=dial.origin+shift;
       stampLayer(far,-padX+shift,0,w+2*padX,h);
       wake(t);
       if(hunt.found.length===3) whale(t,pulse,shift*.46);
@@ -8530,6 +8800,8 @@
         if(Math.hypot(x-u,y-v)<Math.max(22,size*1.56) || Math.hypot(x-mx,y-my)<Math.max(22,size*.7))
           return {kind:"well",i};
       }
+      // The sky is behind every playable object, including a raised door.
+      if(map.knot && dial && Math.hypot(x-dial.x,y-dial.y)<dial.r)return {kind:"moon"};
       const p=ground(x,y), end=Hollow.floor(map,p);
       return Hollow.length(p,end)<.45 ? {kind:"floor",end} : null;
     }
@@ -8548,6 +8820,7 @@
     const keys=new Set(), arrows=["arrowleft","arrowright","arrowup","arrowdown","w","a","s","d"];
     const hue=["#ffe399","#92f8e4","#ffb9ae","#cac6ff","#b5e2ff"];
     const heading=$("hollow-place"), line=$("hollow-line"), hint=$("hollow-hint");
+    const recall=$("hollow-recall");
     let hunt,room,view,player,doors=[],near=-1,stops=[],trail=[],target=null;
     let raf=0,last=0,active=0,clock=0,call=-8,notice="",until=0,committed=false;
     let pointer=null,dx=0,dy=0,tap=null,framesDue=false;
@@ -8590,20 +8863,29 @@
       const guidance=tr(room.offscreen ? "遠くの門へは「道案内」から。手前で止まる" :
         room.id==="zero" ? "門を押すと、手前まで歩いて止まる" : "門へ歩くか、道案内から行き先を選ぶ");
       const memory=room.atRelic && tr(ECHO_BANK[room.id]);
+      recall.hidden=!room.knot || walking || !!d || !!memory || !!notice;
+      if(recall.hidden)room.past=false;
+      hint.hidden=!recall.hidden;
+      if(!recall.hidden)label(recall,room.past ? tr("今夜の返事に戻る") :
+        tr("昨夜の「{star}」",{star:tr(Hollow.memoryNames[room.knot])}));
       const trying=!hunt.found.length && hunt.trial && canTry() && hunt.tones.some(s=>s.answer!=="reply") && room.id==="zero";
-      const primary=walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || shoreVoice();
+      const primary=room.past ? tr(ECHO_BANK[room.knot]) :
+        walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || shoreVoice();
       const secondary=walking?tr("歩くのをやめるには「止まる」") :
         d?.effect || d?.sub || (echo ?
           tr(d ? d.skip ? "答えずに進む。認識はそのまま。" : "旅の記憶と合えば、認識が育つ" :
             hunt.seen.size ? "道案内で、見つけた記憶を読み返せる" : "思い出せなければ「先へ」") :
         d ? tr(d.locked?"まだ通れない":"ここから先へ進む") :
-        memory ? tr("道案内に、この場所の記憶を残した") :
+        memory ? tr(state.stars.tied===room.id ? "次の夜へ、星を結んだ。道案内で選び直せる" :
+          "道案内で、次の夜に結ぶ星を選べる") :
+        room.knot && room.id==="A" ? tr("「{star}」を、どの門へ？",{star:tr(Hollow.memoryNames[room.knot])}) :
         room.relic && !hunt.seen.has(room.id) ? tr("金色の星をたどると、記憶が残る") :
         trying ? tr("足もとの印をひとつ押すと、水が応える。") :
         hunt.guide>=0 && room.koiVisible && !room.offscreen ? tr("{fish}に触れて、{note}の音へ",{fish:guideName(),note:toneTitle(hunt.guide)}) : guidance);
       line.lang=(!walking&&d?.lang)||document.documentElement.lang;
       hint.lang=(!walking && !d?.effect && d?.subLang)||document.documentElement.lang;
       label(line,primary);
+      line.toggleAttribute("data-past",!!room.past);
       hint.toggleAttribute("data-effect",!!d?.effect && !walking);
       label(hint,notice && !d && !walking ? notice:secondary);
       line.classList.toggle("is-close",!!d && !walking);
@@ -8619,6 +8901,12 @@
           doors[i].label.setAttribute("aria-current",current);
       }
     }
+    recall.onclick=()=>{
+      if(!open() || committed || recall.hidden || !room?.knot)return;
+      room.past=!room.past;
+      notice="";
+      describe();
+    };
     function toneTitle(i) { return tr(Inlet.names[hunt.tones[i].tree]); }
     function tune() {
       const box=$("hollow-tones");
@@ -8803,17 +9091,7 @@
         here.querySelector("p").hidden=seen;
         find.onclick=()=>{dismissGuide();walkTo({kind:"relic"});};
       }
-      const journal=$("soundings-journal"), entries=journal.querySelector("ol");
-      journal.hidden=hunt.seen.size===0;
-      journal.open=false;
-      journal.querySelector("summary").textContent=tr("見つけた記憶　{n}件",{n:hunt.seen.size});
-      entries.replaceChildren();
-      for(const id of Array.from(hunt.seen).reverse()){
-        const li=document.createElement("li"),name=document.createElement("b");
-        name.textContent=tr(Hollow.places[id][1]);
-        li.append(name,tr(ECHO_BANK[id]));
-        entries.appendChild(li);
-      }
+      StarKnot.journal($("soundings-journal"),describe);
       const list=$("soundings-doors");
       const balance=$("soundings-balance");
       if(balance)label(balance,tr(isAttuned() ? "戻り道 {paths}本　認識 {value}　賭けが開いた" : "戻り道 {paths}本　認識 {value} / {need}",{
@@ -8902,12 +9180,15 @@
       describe();wake();
     }
     function place(){
-      const close=!!room.relic && Hollow.length(player,room.relic)<1.34;
+      const close=!!room.relic && (!target || target.kind==="relic" || target.kind==="floor") &&
+        Hollow.length(player,room.relic)<1.34;
       if (close!==!!room.atRelic) {
         room.atRelic=close;
         if(close) {
           notice="";
           room.answeredAt=clock;
+          // Only the first find ties itself. An explicit change or untie lasts.
+          if(!hunt.seen.size)state.stars.tied=room.id;
           if(!hunt.seen.has(room.id)) play([1,0]);
           hunt.seen.add(room.id);
         }
@@ -9064,6 +9345,10 @@
       if(!a||a.id!==e.pointerId||Math.hypot(e.clientX-a.x,e.clientY-a.y)>14||!view)return;
       const b=canvas.getBoundingClientRect(), hit=view.hit(e.clientX-b.left,e.clientY-b.top);
       if(hit?.kind==="well")tone(hit.i);
+      else if(hit?.kind==="moon"){
+        if(!recall.hidden)recall.click();
+        else if(target)stop();
+      }
       else if(hit)walkTo(hit);
       else if(target)stop();
     });
@@ -9099,7 +9384,7 @@
       const echo=buttons[0].classList.contains("echo");
       if (!hunt || hunt.cycle!==state.cycle || hunt.run!==state.visits) {
         room=null;
-        hunt={cycle:state.cycle,run:state.visits,tones:baseTones(),found:[],seen:new Set(),
+        hunt={cycle:state.cycle,run:state.visits,tones:baseTones(),found:[],seen:state.stars.seen,
           hz:state.garden?.hz||528,trial:firstReply,ring:null};
         firstReply="";
         call=-8;
@@ -9126,6 +9411,7 @@
         // A mirror question and its verdict take priority over an arrival.
         // Skipping the question still leaves the last choice to be heard.
         if(!echo && !room.reply)room.reply=sceneEl.querySelector("[data-landing]")?.getAttribute("data-landing");
+        if(!echo)room.knot=sceneEl.querySelector("[data-knot]")?.getAttribute("data-knot");
         if(state.id==="reborn" && state.waiting?.asked)room.reply=sceneEl.querySelector(".hz-line")?.textContent;
       }
       labels.replaceChildren();
@@ -9163,7 +9449,8 @@
       const chart=$("soundings-chart");
       chart.onclick=null;
       if(!chart.hidden)chart.width=chart.width;
-      $("soundings-journal").querySelector("ol").replaceChildren();
+      $("soundings-journal").ontoggle=null;
+      $("soundings-journal").replaceChildren();
       $("soundings-doors").replaceChildren();
       for(const id of ["water-none","water-fixed","water-fly"])$(id).onclick=null;
     }
@@ -9558,7 +9845,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e87", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e88", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -9577,7 +9864,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e87", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e88", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -9640,6 +9927,7 @@
   // E57: 実行状態の初期化を restart から分離＝forgetAll が wipe と同期で呼ぶ（遅延 restart が世代で飛んでも消した記憶を書き戻さない）。
   function clearRun() {
     state.lantern = null;
+    state.stars = null;
     state.garden = null; state.fromGarden = null;
     state.forest = null; state.fromForest = null;
     state.inlet = null; state.fromInlet = null; state.whale = null; state.ripples = null;
@@ -9689,7 +9977,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e87", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e88", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
