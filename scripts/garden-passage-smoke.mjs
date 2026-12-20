@@ -314,7 +314,7 @@ assert.deepEqual(Array.from(Inlet.bridge(Inlet.empty(),null).stones,s=>[s.tree,s
   }
   assert.equal(Inlet.leader(Inlet.empty()), -1);
   for (const [i,koi] of fish.entries()) {
-    assert(en[koi.name] && en[koi.guide]);
+    assert(en[koi.name] && en[koi.guide] && en[koi.trace]);
     assert(html.includes('id="koi-' + i + '"'));
     const tide = { ...Inlet.empty(), koi: i };
     assert.equal(Inlet.leader(tide), i);
@@ -335,7 +335,20 @@ assert.deepEqual(Array.from(Inlet.bridge(Inlet.empty(),null).stones,s=>[s.tree,s
     for (const t of [0,.5,1]) assert(Number.isFinite(stream(t).angle));
   }
 }
-console.log("Koi guide smoke PASS (three guides, free choice, undo, return, current)");
+// Try every arrangement, including songs consisting entirely of one sound.
+for(const seeds of phrases) {
+  const stones=Inlet.bridge({...Inlet.empty(),seeds},null).stones;
+  const before=JSON.stringify(stones);
+  assert.equal(Inlet.koiGuide(null,stones,[]),-1);
+  for(const koi of [-1,0,1,2]) {
+    for(const found of [[],[0],[1],[2],[0,1],[0,2],[2,1],[0,1,2]]) {
+      const expected=found.some(i=>seeds[i]===koi) ? -1 : seeds.indexOf(koi);
+      assert.equal(Inlet.koiGuide({koi},stones,found),expected);
+    }
+  }
+  assert.equal(JSON.stringify(stones),before);
+}
+console.log("Koi guide smoke PASS (three guides, free choice, undo, return, current, all melodies)");
 for (const seeds of phrases) {
   const tide = Inlet.empty();
   for (const tree of seeds) assert.equal(Inlet.land(tide, null, tree)[0].tree, tree);

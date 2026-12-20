@@ -29,7 +29,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e82" />
+  <link rel="stylesheet" href="slice.css?v=e83" />
 </head>
 <body data-phase="surface" data-backdrop="entry">
   <div class="hz-bg" aria-hidden="true">
@@ -419,6 +419,7 @@
       <details class="hz-settings-hint">
         <summary data-i18n>庭と地下の歩き方</summary>
         <p data-i18n>庭では左の円で歩くか、Aidaと石橋へ。橋から池をのぞくと、舟で入江へ出たり、地下へ降りたりできます。</p>
+        <p data-i18n>池で鯉に触れてから潜ると、金の鯉は雫、朱の鯉は風、白の鯉は星を探します。同じ印があれば、地下でも鯉に触れて追いかけられます。</p>
         <p data-i18n>地下では門を押すと手前で止まります。行き先を変えても大丈夫。「門を通る」で決まります。</p>
         <p data-i18n>戻り道は引き返せる道の数です。深く潜ると、道が残っていても戻れなくなります。</p>
         <p data-i18n>金色の星を訪ねると「道案内」で記憶を読み返せます。深く読む選択や、鏡の門で思い出すことが「認識」を育てます。6で最後の賭けが開きます。</p>
@@ -441,7 +442,7 @@
       </div>
       <p class="hz-settings-hint" data-i18n>庭でも地下でも音が鳴ります。0%で無音です。小さな音量から試してください。</p>
       <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E82</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E83</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
@@ -476,8 +477,8 @@
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
     //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e82";
-      const RUNTIME_URL = "slice.js?v=e82";
+      const SW_URL = "sw.js?v=e83";
+      const RUNTIME_URL = "slice.js?v=e83";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;

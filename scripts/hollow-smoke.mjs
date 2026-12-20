@@ -120,21 +120,39 @@ for(const id of Object.keys(nodes)) {
   }
 }
 const start=plan("zero",2,1);
+// The garden used to replace the only question an arriving walker could hear.
+{
+  const state={};
+  const room={...start};
+  const cue=vm.runInNewContext(extract(/    function shoreVoice\(\) \{[\s\S]*?\n    \}/)+"\nshoreVoice",
+    {state,room,tr:key=>{ assert.ok(en[key],key);return key; }});
+  assert.equal(cue(),start.cue);
+  state.garden={hz:528};
+  assert.match(cue(),/まだ、見ている？/);
+  Object.assign(room,plan("A",3,1));
+  assert.equal(cue(),room.cue);
+  state.waiting={covered:false};
+  assert.match(cue(),/返した声/);
+  state.waiting.covered=true;
+  assert.match(cue(),/灯を隠した手/);
+  Object.assign(room,plan("B",2,1));
+  assert.equal(cue(),room.cue);
+}
 // Walk the shipped routes. A tap on the star used to take the drop first
 // because the path crosses its centre. Free walking must still sound the drop.
 const collectRoute=vm.runInNewContext([
-  "(room,route,tones)=>{",
+  "(room,route,tones,guide=-1)=>{",
   extract(/    function place\(\)\s*\{[\s\S]*?\n    \}/),
   extract(/    function advance\(x,y\) \{[\s\S]*?\n    \}/),
   extract(/    function follow\(distance\) \{[\s\S]*?\n    \}/),
   extract(/    function collect\(i\) \{[\s\S]*?\n    \}/),
   extract(/    function callWhale\(first\) \{[\s\S]*?\n    \}/),
-  `const state={},hunt={tones,found:[],hz:528},player={...room.spawn,stride:0},clock=0;
+  `const state={},hunt={tones,guide,found:[],hz:528},player={...room.spawn,stride:0},clock=0;
    let call,stops,target,near=-1,notice;
    function still(){return true;}
    function finishWalk(){target=null;}
    function play(){} function wake(){} function speak(){} function tune(){} function describe(){}
-   function toneTitle(){return "";} function tr(s){return s;}
+   function toneTitle(){return "";} function tr(s){return s;} function guideName(){return "koi";}
    for(const [kind,i] of route){
      const end=kind==="gate"?room.gates[i]:room.wells[i];
      target={kind,i};
@@ -156,6 +174,16 @@ for (const order of [[0],[1],[2],[2,0],[0,2],[1,2],[2,1],[1,0],[0,1],[2,0,1]]) {
   assert.deepEqual(Array.from((state.whale||state.ripples).stones,s=>s.i),order);
 }
 assert.deepEqual(Array.from(visitNotes([1,0],[2,2,1]).ripples.stones,s=>s.tree),[2,2]);
+// A carried mark must follow the selected note through ripples and the whale,
+// without marking another occurrence or editing the original island stones.
+for(const order of [[1],[0,1],[0,1,2],[2,0]]) {
+  const original=[0,1,1].map(tree=>Object.freeze({tree,answer:"reply"}));
+  const state=collectRoute(start,order.map(i=>["well",i]),original.slice(),1);
+  const stones=(state.ripples||state.whale).stones;
+  assert.deepEqual(Array.from(stones,s=>[s.tree,s.answer,!!s.guided]),
+    order.map(i=>[original[i].tree,"reply",i===1]));
+  assert.ok(original.every(s=>!("guided" in s)));
+}
 
 // Exercise the actual event list, including a first pickup away from slot 0.
 // Trying a different reply must never rewrite a stone or the whale's phrase.

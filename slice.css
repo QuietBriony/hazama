@@ -1991,7 +1991,7 @@ body.in-hollow .hz-bg * { animation-play-state:paused !important; }
   position:absolute; left:50%; bottom:calc(var(--low) + 80px); width:min(60vw,700px);
   transform:translateX(-50%); text-align:center; text-wrap:pretty;
 }
-#hollow-line { font-size:clamp(1rem,2vh,1.33rem); color:#ffefcf; line-height:1.55; letter-spacing:.07em; }
+#hollow-line { font-size:clamp(1rem,2vh,1.33rem); color:#ffefcf; line-height:1.55; letter-spacing:.07em; white-space:pre-line; text-wrap:balance; }
 #hollow-hint, #hollow-score {
   font:400 .79rem/1.55 system-ui,sans-serif; letter-spacing:.035em; color:#bcd2db;
 }
@@ -2016,6 +2016,7 @@ body.in-hollow .hz-bg * { animation-play-state:paused !important; }
 #hollow-tones button { position:relative; padding:0; width:46px; border:none; background:none; }
 #hollow-tones svg { border-radius:50%; background:#0b1e30; color:var(--beam); border:1px solid var(--beam); padding:5px; box-sizing:content-box; }
 #hollow-tones [data-found] svg { color:var(--night); background:var(--beam); box-shadow:0 0 14px var(--beam); }
+#hollow-tones [data-koi] svg { outline:1px dashed var(--beam); outline-offset:3px; box-shadow:0 0 12px color-mix(in srgb,var(--beam),transparent 50%); }
 .hollow-actions { grid-column:3; display:flex; flex-direction:column; align-items:end; gap:8px; justify-self:end; }
 #hollow #hollow-take {
   background:linear-gradient(120deg,#ffeab6,#ffce7e); border-color:#ffeec6; color:#241808;
