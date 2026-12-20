@@ -7179,12 +7179,47 @@
     const pi=Math.PI, tau=2*pi, {cos,sin}=Math;
     const layer=()=>document.createElement("canvas");
     const far=layer(), stone=layer();
-    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,toneBounds,centreY;
+    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,overlays,centreY,playWidth;
     const outer=Math.abs(map.gates[0].x);
     let baseUnit,baseRise,gateMargin;
     let c, random;
     const rnd=n=>random()*n;
     const {use,by,finish,oval,shape,stroke,fade,halo,glint,arch,starWhale}=lakeBrush(ctx);
+    // Only the skyline behind the tide and the astronomical city has a
+    // second row of inhabited arches. Leave the rest of the horizon quiet.
+    function waterfront(W,L,X) {
+      const dice=mulberry32(map.seed^0x7c12);
+      const step=Math.max(9,L*.059);
+      by(0,L*.87,W,L*.13,fade(L*.87,L,dark+"00",dark+"d9"));
+      for(const side of [-1,1]){
+        c.save();c.translate(X,L);c.scale(side,1);
+        let x=L*.135;
+        while(x<X) {
+          const block=2+Math.floor(dice()*5);
+          const top=-step*(.76+dice()*.98),wide=block*step;
+          by(x,top,wide+1,-top,dark);
+          by(x-1,top-1,wide+2,1,moon+"87");
+          by(x,top+step*.143,wide+1,step*.052,mist+"ad");
+          for(let k=0;k<block;k++) {
+            const u=x+step*(k+.5),height=step*(.54+dice()*.16),lit=dice()>.44;
+            arch(u,0,step*.22,height,lit?fade(-height,0,gold+"53",gold+"ea"):water+"91",mist+"4c",.6);
+            if(lit){
+              by(u-.45,-height*.88,.9,height,dark+"ae");
+              halo(u,-height*.37,step*1.18,gold,.24);
+            }
+          }
+          by(x,top,1.4,-top,moon+"57");
+          if(dice()>.47) {
+            const mast=top-step*(1.3+dice()*1.8);
+            stroke(x,top,x,mast,dark,1.45);
+            stroke(x,top,x,mast,moon+"74",.56);
+            shape([x,mast,x+step*1.2,mast+step*.11,x+step*.56,mast+step*.2,x+step*.89,mast+step*.38,x,mast+step*.29],gold+"9a");
+          }
+          x+=wide+step*(.5+dice()*1.4);
+        }
+        c.restore();
+      }
+    }
     function canopy(W,L,x) {
       // Spires are silhouettes in three layers. Their foundations stop at the waterline.
       for(let row=0;row<3;row++) {
@@ -7196,14 +7231,18 @@
           const y=L-height;
           c.globalAlpha=.46+row*.16;
           by(X,y,a,height,tint);
-          by(X,y,a*.27,height,"#0c142335");
+          by(X,y,a*.27,height,"#0c142342");
+          by(X+(X>x?0:a-1),y,Math.max(.75,a*.039),height,moon+"60");
           if (rnd(1)>.36) {
             const top=y-a*(.52+rnd(1.25));
             shape([X-a*.1,y,X+a*.5,top,X+a*1.1,y],tint);
+            shape([X+a*.5,top,X+(X>x?-.1:1.1)*a,y,X+.57*a,y],moon+"25");
             stroke(X+.5*a,top,X+.5*a,top-a*.88,tint,.75);
             if (rnd(1)>.6) oval(X+.5*a,top-a*.8,1,1,gold);
           } else {
             oval(X+a*.5,y,a*.5,a*.6,tint);
+            c.beginPath();c.arc(X+.5*a,y,.51*a,pi*1.09,pi*1.89);
+            finish(null,moon+"55",Math.max(.8,a*.046));
             by(X-a*.08,y,a*1.16,a*.12,tint);
           }
           if (row) for(let j=0;j<Math.round(height*.14);j++) {
@@ -7214,6 +7253,7 @@
         }
       }
       c.globalAlpha=1;
+      if(map.style==="tide" || map.style==="orbit")waterfront(W,L,x);
       // Stone viaduct, hanging lamps, ribbons of water.
       const span=L*.58;
       for(let s=-1;s<=1;s+=2) {
@@ -7259,7 +7299,7 @@
         if(i%9===0) glint(cos(a)*R*1.57,sin(a)*R*1.57,2.05,gold);
       }
       halo(0,0,R*1.8,isNight?moon:gold,.62);
-      oval(0,0,R,R,fade(-R,R,"#fffbe3",moon,moon+"63"),"#fff4d5",1.1);
+      oval(0,0,R,R,fade(-R,R,"#fff9dc",moon,moon+"83"),"#fff4d5",1.1);
       if (!isNight) {
         const r=map.style==="eclipse" ? .96:.83;
         oval(0,-R*.045,R*r,R*r,fade(-R,R,dark,water));
@@ -7273,6 +7313,9 @@
           const x=rnd(2*R)-R,y=rnd(2*R)-R;
           oval(x,y,rnd(R*.12),rnd(R*.055),mist+"1a");
         }
+        const sheen=c.createRadialGradient(-R*.23,-R*.39,0,0,0,R);
+        sheen.addColorStop(0,"#fff8d6a6");sheen.addColorStop(.8,"#fff9da19");sheen.addColorStop(1,"#fffceb84");
+        by(-R,-R,R*2,R*2,sheen);
         c.restore();
       }
       c.restore();
@@ -7410,12 +7453,54 @@
       }
       by(0,0,W,L*.58,fade(0,L*.58,"#040c17e0","#040c1700"));
     }
+    function lakeLight(W,L,X) {
+      // Build moonlight out of broken strokes with a wider, darker wake
+      // towards the camera. No extra texture or draw loop is needed.
+      const dice=mulberry32(map.seed^0x75b);
+      const size=Math.min(W*.145,L*.26);
+      c.save();c.translate(X,L);c.scale(size,L);
+      for(const [y,width,alpha] of [[0,.72,.31],[.37,1.2,.19],[.89,1.92,.12]]){
+        c.save();c.translate(0,y);c.scale(width,.73);
+        halo(0,0,1,moon,alpha);
+        c.restore();
+      }
+      c.restore();
+      for(let i=0;i<396;i++) {
+        const f=dice()**1.8, y=L+f*(h-L)*.91;
+        const offset=(dice()+dice()+dice()-1.5)*(.69+f*2.35);
+        const x=X+size*offset,span=size*(.035+dice()*.21)*(.57+1.35*f);
+        const spread=Math.abs(offset)/(.69+f*2.35);
+        c.globalAlpha=(.18+dice()*.76)*(1-f)*Math.max(0,1-spread);
+        by(x-span,y,2*span,.45+dice()*(1+f),i%7===0 ? gold:i%3 ? moon:"#fff5da");
+      }
+      c.globalAlpha=1;
+      if(map.style!=="tide" && map.style!=="orbit")return;
+      for(let i=0;i<17;i++){
+        const x=X+(i%2 ? -1:1)*(.22+dice()*.93)*L;
+        const len=(.065+dice()**2*.31)*L;
+        for(let j=0;j<19;j++) {
+          const d=dice(),span=(1.2+d*5)*dice();
+          c.globalAlpha=(1-d)*.59;
+          by(x-span+dice()*3-1.5,L+d*len,span*2,.6+dice(),gold);
+        }
+      }
+      c.globalAlpha=1;
+    }
     function sky() {
       const W=w+2*padX, L=h*.31, X=W/2;
       const ratioFar=fit(far,W,h,ratio);
       random=mulberry32(map.seed^0x589a);
       by(0,0,W,h,fade(0,L,dark,water,mist));
       heavens(W,L,X);
+      const clouds=mulberry32(map.seed^0x8c4);
+      for(let j=0;j<14;j++){
+        const x=X+(j%2?1:-1)*L*(.07+clouds()),y=L*(.23+clouds()*.52);
+        const r=L*(.06+clouds()*.36);
+        c.save();c.translate(x,y);c.scale(1,.06);
+        halo(0,0,r,j%3?moon:gold,.17);
+        c.restore();
+        shape([x-r,y,x+r*.37,y-1,x+r,y,x-r*.35,y+1.25],moon+"29");
+      }
       for(let i=0;i<4;i++){
         const m=i%2===1?water:mist;
         c.globalAlpha=.25;
@@ -7428,12 +7513,14 @@
       by(0,L*.7,W,L*.3,fade(L*.7,L,mist+"00",moon+"2d"));
       vault(W,L,X);
       // Mirror only the far shore. Break it into irregular horizontal ripples.
-      c.save(); c.translate(0,L); c.scale(1,-1);
-      c.drawImage(far,0,0,far.width,Math.floor(L*ratioFar),0,-L,W,L);
+      const line=Math.floor(L*ratioFar);
+      c.save();c.setTransform(1,0,0,-1,0,line*2);
+      c.drawImage(far,0,0,far.width,line,0,0,far.width,line);
       c.restore();
-      by(0,L,W,h-L,fade(L,h,water+"54",water+"ec",dark,"#040d19"));
+      by(0,L,W,h-L,fade(L,h,water+"6c",water+"e6",dark,"#040d19"));
+      lakeLight(W,L,X);
       by(0,L-1,W,1,moon+"63");
-      for(let i=0;i<1200;i++) {
+      for(let i=0;i<810;i++) {
         const t=rnd(1),y=L+(h-L)*t*t,x=rnd(W);
         const warm=Math.abs(x-X)<W*(.05+t*.18) && i%4===0;
         c.globalAlpha=.035+rnd(.34)*(1-t*.68);
@@ -7494,14 +7581,16 @@
       const step=len/Math.ceil(len/(wood ? .36:.69));
       for(let i=0;i<len-.01;i+=step) {
         const top=-r+.03+rnd(.035), bot=r-.03-rnd(.05);
-        const tint=wood?["#604b46","#493b40","#584744"]:["#28424e","#334b59","#2c4854"];
+        const tint=wood?["#684d42","#48353a","#584343"]:["#203b48","#2c4856","#223947"];
         shape([i+.016,top,i+step-.014,top-.015,i+step-.01,bot,i+.012,bot],tint[Math.floor(rnd(3))]);
-        by(i+.025,top,.018,bot-top,moon+"51");
+        by(i+.025,top,.023,bot-top,wood?"#ffe0a974":moon+"65");
+        by(i+step-.042,top,.036,bot-top,"#01091486");
         if(!wood) by(i,rnd(.76)-.42,step,.025,dark+"cc");
         for(let j=0;j<(wood?4:8);j++) {
           by(i+rnd(step),top+rnd(bot-top),.016+rnd(.023),wood ? .12+rnd(.38):rnd(.09),j%2?dark+"75":moon+"32");
         }
       }
+      by(0,-r,len,2*r,fade(-r,r,"#020a1599",moon+"06","#030a1287"));
       for (const sign of [-1,1]){
         by(0,sign*(r-.15),len,.04,gold+"a4");
         by(0,sign*(r-.06),len,.026,moon+"a6");
@@ -7522,13 +7611,29 @@
           c.beginPath();c.arc(0,0,outer,a,b);
           c.arc(0,0,inner,b,a,true);
           c.closePath();
-          finish(["#233e50","#2b4554","#304c5b","#263e4c","#1f3547"][Math.floor(rnd(5))],dark,.027);
+          finish(["#183344","#263e4e","#2b4857","#213a46","#193245"][Math.floor(rnd(5))],dark,.034);
+          // A narrow bevel catches the light from the city. The cut on
+          // the near side of a block stays cool, even on the warmer shores.
+          const back=sin((a+b)/2)<0;
+          c.beginPath();c.arc(0,0,back?outer-.042:inner+.042,a+.021,b-.021);
+          finish(null,back ? moon+"5d":moon+"33",.025);
+          stroke(cos(a+.014)*inner,sin(a+.014)*inner,cos(a+.013)*outer,sin(a+.013)*outer,dark+"99",.021);
           const lx=cos(a+.06)*outer,ly=sin(a+.06)*outer;
           if(i%3===0) shape([lx,ly,lx*.94+.02,ly*.95,lx*.91-.04,ly*.9,lx*.86,ly*.85],null,dark+"a3",.013);
         }
       }
-      oval(0,0,r-.035,r-.035,null,moon+"7f",.028);
+      const sheen=c.createRadialGradient(0,-r*.89,0,0,0,r);
+      sheen.addColorStop(0,moon+"4e");sheen.addColorStop(.45,mist+"27");
+      sheen.addColorStop(.9,dark+"42");sheen.addColorStop(1,dark+"9b");
+      oval(0,0,r,r,sheen);
+      oval(0,0,r-.035,r-.035,null,moon+"97",.028);
       oval(0,0,r-.145,r-.145,null,gold+"a5",.017);
+      for(let i=0;i<12;i++) {
+        const a=tau*i/12;
+        const x=(r-.146)*cos(a),y=(r-.146)*sin(a);
+        oval(x,y,.047,.047,dark,moon+"80",.01);
+        oval(x,y-.01,.025,.025,i%3?gold+"c7":"#fff4ca");
+      }
       for(let j=0;j<r*66;j++) {
         const a=rnd(tau),b=r*Math.sqrt(random());
         oval(b*cos(a),b*sin(a),.01+rnd(.036),.012+rnd(.035),j%2?dark+"70":moon+"28");
@@ -7567,7 +7672,12 @@
       }
       for(const l of map.lanes) causeway(l);
       for(const p of map.stones) dais(p);
-      for(const p of map.stones) oval(p.x,p.y,p.r-.05,p.r-.05,mist+"12");
+      map.gates.forEach((p,i)=>{
+        if(doors[i].locked)return;
+        c.save();c.translate(p.x,p.y);c.scale(1,.66);
+        halo(0,0,doors.length>3?1.62:1.93,doors[i].color,.39);
+        c.restore();
+      });
       c.restore();
     }
     function planting() {
@@ -7737,11 +7847,12 @@
       }
       c.restore();
     }
+    function gateSize() { return unit*(doors.length>=4 ? .85:1); }
     function portal(p,index,door) {
       const X=p.x*unit,Y=(p.y-.65)*rise;
       const tone=door.color, locked=door.locked;
       c.save();c.translate(X,Y);
-      const s=unit*(doors.length>=4 ? .85:1);c.scale(s,s);
+      const s=gateSize();c.scale(s,s);
       // A deep reveal, jambs, a fan of individual voussoirs and two side lamps.
       oval(0,.04,1.26,.245,"#030d1bba");
       const style=map.id==="A" && !locked ?
@@ -7759,22 +7870,49 @@
           for(let i=-3;i<=3;i++) stroke(i*.21,-2.55+Math.abs(i)*.186,i*.21,0,water,.047);
           for(const k of [-1,1])stroke(-.78,-1+k*.53,.78,-1-k*.53,gold+"99",.038);
         } else {
-          arch(0,0,.776,2.74,fade(-2.7,0,dark,tone+"b9",tone),tone,.036);
+          arch(0,0,.776,2.74,fade(-2.7,0,dark,water,tone,tone+"79"),tone,.036);
+          // A second shore at the end of the steps. One lamp answers in
+          // the open air. Its twin disappears behind the fold of a curtain.
+          const veil=map.id==="zero" && door.index===1;
+          const lampY=veil?-.78:-1.01;
+          for(const k of [-1,1]){
+            shape([k*.72,-.51,k*.72,-1.42,k*.28,-.84,k*.12,-.65,0,-.64],water+"74");
+            by(k*.285-.012,-1.19,.024,.58,dark+"a3");
+            by(k*.306-.011,-1.24,.055,.08,tone+"a9");
+          }
+          if(veil) {
+            shape([-.42,-1.63,.42,-1.63,.36,-.67,.14,-.87,-.18,-.92,-.41,-.74],fade(-1.63,-.65,dark,water));
+            for(let j=-2;j<=2;j++) stroke(j*.135,-1.49,j*.124,-.95+.026*j*j,mist+"a8",.021);
+          }
+          halo(0,lampY,.56,tone,.82);
+          stroke(0,-1.55,0,lampY,tone,.012);
+          oval(0,lampY,.094,.145,"#fffee7",tone,.021);
+          by(-.13,lampY-.13,.26,.031,dark);
+          by(-.085,lampY+.105,.17,.028,dark+"89");
+          if(map.id==="zero" && !veil){
+            for(const r of [.16,.245])oval(0,-.651,r,r*.28,null,"#fffae2",.016);
+          }
           for(let j=0;j<12;j++) {
             const d=(j+1)/12;
-            by(-d*.72,-.64+d*d*.63,1.44*d,d*.046,"#061b2f80");
+            by(-d*.72,-.64+d*d*.63,1.44*d,d*.056,"#061b2fa8");
+            by(-d*.72,-.65+d*d*.63,1.44*d,d*.017,"#fffee7bc");
           }
           for(const k of [-1,1]) {
             shape([k*.78,0,k*.78,-1.97,k*.44,-1.58,k*.44,-.38],water+"d9");
             stroke(k*.44,-1.58,k*.44,-.38,tone,.033);
             stroke(k*.32,-1.29,k*.32,-.46,tone+"99",.02);
           }
-          halo(0,-.64,1.1,tone,.72);
+          halo(0,-.54,.81,tone,.44);
         }
         for(const k of [-1,1]){
           by(k*.997-.205,-1.93,.41,1.94,dark);
           by(k*.997-.102,-1.93,.19,1.91,water);
           by(k*.972-.07,-1.92,.025,1.91,mist);
+          by(k*.835-.022,-1.87,.043,1.73,fade(-1.87,-.14,tone+"00",tone+"cc",tone+"26"));
+          for(let j=0;j<6;j++) {
+            by(k*.998-.2,-1.63+j*.24,.4,.021,dark);
+            by(k*.998-.2,-1.609+j*.24,.4,.012,mist+"a0");
+          }
           by(k*.997-.255,-1.865,.51,.16,mist);
           by(k*.997-.27,-1.78,.54,.045,gold);
           by(k*.997-.25,-.26,.5,.26,water);
@@ -7792,6 +7930,10 @@
       oval(0,-1.9,.393,.393,dark,tone,.037);
       oval(0,-1.9,.32,.32,null,tone+"99",.009);
       c.translate(0,-1.9);
+      gateGlyph(index,tone,locked);
+      c.restore();
+    }
+    function gateGlyph(index,tone,locked=false) {
       if (locked) {
         oval(0,-.048,.092,.116,null,gold,.031);by(-.13,-.03,.26,.171,gold);
       } else if (index===0) {
@@ -7805,6 +7947,66 @@
       } else {
         for(const k of [-1,1]) oval(k*.096,0,.099,.163,null,tone,.029);
       }
+    }
+    // The glass in the doorway paints the threshold and the traveller.
+    // The last breath of light uses the existing choice beat, with no delay
+    // or timer of its own. A sealed gate never throws an open beam.
+    function threshold(index,t) {
+      const {x,y}=screen(map.gates[index]),d=doors[index],s=gateSize();
+      const tone=d.color;
+      if(d.locked) {
+        oval(x,y,unit,unit*.34,null,tone+"89",1);
+        return;
+      }
+      const crossing=map.departure && !still ? clamp01((t-map.departure.at)/.14) : 0;
+      const pulse=still?0:.5+.5*sin(3*t);
+      c.save();c.translate(x,y);c.scale(s,s);
+      const source=-.65*rise/s;
+      const pool=.99+pulse*.045+crossing*.42;
+      halo(0,source-.91,1.68+crossing*.44,tone,.3+.22*crossing);
+      shape([-.45,source-1.21,.45,source-1.21,1.46,.83,-1.46,.83],
+        fade(source-1.21,.83,tone+"00",tone+"a4",tone+"00"));
+      for(const side of [-1,1]) {
+        shape([side*.43,source-1.1,side*.47,source-1.08,side*1.18,.57,side*.98,.56],
+          fade(source-1.1,.57,tone+"09",tone+"ab",tone+"00"));
+      }
+      oval(0,0,pool*1.21,.43*pool,tone+"28",tone+"c6",.037);
+      oval(0,0,pool*.96,.32*pool,null,tone+"76",.023);
+      for(let i=0;i<9;i++) {
+        const f=(i*.618+t*.44)%1, side=i%2 ? 1:-1;
+        const u=side*(.95-.56*f+.07*sin(i+t))*(1-crossing*.44);
+        c.globalAlpha=sin(pi*f);
+        glint(u,.17-1.96*f-crossing*.33,.035+.016*(i%3),tone);
+      }
+      c.restore();
+    }
+    // Only the last door's reflected emblem is left on the arrival stone.
+    // This belongs to a single view, never to a save or a memory question.
+    function landing(t) {
+      const {index,color,at}=map.arrival;
+      const p=screen(map.spawn);
+      const progress=still?1:clamp01((t-at)/1.48);
+      const wave=1-(1-progress)**3;
+      c.save();c.translate(p.x,p.y);c.scale(unit,rise);
+      if(progress<1) {
+        const r=.36+wave*1.64;
+        c.globalAlpha=1-progress;
+        oval(0,0,r,r,color+"16",color,.05);
+        oval(0,0,r*.86,r*.86,null,color+"a9",.022);
+      }
+      c.globalAlpha=.86-.4*progress;
+      halo(0,.41,1.9,color,.69);
+      for(const s of [1,-1]){
+        c.beginPath();c.arc(0,0,1.18,pi*(s*.105+.5),pi*(s*.46+.5),s<0);
+        finish(null,color,.042);
+        oval(s*1.165,.15,.052,.052,color);
+      }
+      c.globalAlpha=1;
+      c.translate(0,1.04);
+      c.scale(1.42,Math.min(2.2,unit/rise*1.08));
+      oval(0,0,.287,.287,dark,color+"ae",.026);
+      halo(0,0,.5,color,.44-.34*progress);
+      gateGlyph(index,color);
       c.restore();
     }
     function bough(x,y,size,flip) {
@@ -7966,15 +8168,24 @@
       c.restore();
     }
     // A particular object gives the line that the memory gates may recall.
+    // Foreshorten the pedestal on shallow projections, keeping it on its
+    // own island. Its upper point is also the touch target and label limit.
+    function pedestal() {
+      const spot=screen(map.relic);
+      spot.size=Math.min(unit,Math.max(16,rise*1.8));
+      // Use the front of the same platform when looking across a low bridge.
+      spot.y+=Math.min(.9*rise,Math.max(0,unit*.75-rise)*2);
+      return spot;
+    }
     function keepsake(t,hunt) {
       const r=map.relic;
       if(!r)return;
-      const {x,y}=screen(r);
+      const {x,y,size}=pedestal();
       if(x<-unit*2 || x>w+unit*2)return;
       const lit=hunt.seen.has(map.id), color=lit?moon:"#ffdf8e";
       const age=t-map.answeredAt,bloom=age>=0 && age<3?Math.sin(age*pi/3):0;
       const phase=still?0:t;
-      c.save();c.translate(x,y);c.scale(unit,unit);
+      c.save();c.translate(x,y);c.scale(size,size);
       oval(0,.04,.76,.16,"#041122b0",color+"72",.017);
       halo(0,-.58,1.16+bloom*.35,color,.21+bloom*.55);
       switch(r.kind) {
@@ -8075,7 +8286,9 @@
     function resize() {
       w=canvas.clientWidth;h=canvas.clientHeight;
       if(w<1||h<1)return;
-      unit=Hollow.baseUnit(w,h,doors.length);
+      const chimes=$("hollow-tones").getBoundingClientRect();
+      playWidth=chimes.height>chimes.width && chimes.left>w*.5 ? chimes.left-4 : w;
+      unit=Hollow.baseUnit(playWidth,h,doors.length);
       rise=Math.min(h*.0305,unit*(doors.length>2 ? 1.02:.85));
       // Reserve two lines of story and the hint, even when the current
       // sentence is short. Only adjust projection on resize, never mid-step.
@@ -8090,8 +8303,8 @@
       // Fit names on two lines before falling back to a number. One long
       // fragment must not hide the other memories, especially in English.
       baseUnit=unit;baseRise=rise;
-      const wide=Hollow.camera(w,unit,outer,0,Math.abs(map.wells[1].x)+1.92);
-      const cap=doors.length<2 ? w-16 : Math.floor(Math.min(w-2*outer*unit-12,
+      const wide=Hollow.camera(playWidth,unit,outer,0,Math.abs(map.wells[1].x)+1.92);
+      const cap=doors.length<2 ? playWidth-16 : Math.floor(Math.min(playWidth-2*outer*unit-12,
         wide.unit*Math.abs(map.gates[0].x-map.gates[1].x)-4));
       for(const d of doors) {
         const el=d.label;
@@ -8106,9 +8319,14 @@
         title.textContent=d.locked?"◇":String(i+1);
         d.label.setAttribute("data-short","");
       });
-      for(const d of doors)d.half=d.label.offsetWidth*.5+6;
+      for(const d of doors) {
+        d.half=d.label.offsetWidth*.5+6;
+        d.hitHalf=d.label.offsetHeight*.5;
+        d.textHalf=d.label.firstChild.offsetHeight*.5;
+      }
       gateMargin=Math.max(doors[0].half,doors[doors.length-1].half);
-      toneBounds=document.getElementById("hollow-tones")?.getBoundingClientRect();
+      overlays=Array.from(document.querySelectorAll("#hollow header > *"),el=>el.getBoundingClientRect());
+      if(playWidth===w && chimes.bottom<h*.5)overlays.push(chimes);
       padX=unit*1.6;
       ratio=Math.min(window.devicePixelRatio||1,2,2050/Math.max(w,h));
       canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
@@ -8193,22 +8411,52 @@
       koiMark(c,tree,mx,my,Math.max(9,size*.63));
       swimmer={x,y,mx,my,size,i};
     }
+    // Reserve the full button rectangle, not just the painted part of its
+    // sign. On a wide screen the star of a memory can rise to the doorstep.
+    function signHeight(d,x,y,raised,star) {
+      let ceiling=d.hitHalf+2;
+      for (const r of overlays) {
+        if(x+d.half>r.left && x-d.half<r.right)ceiling=Math.max(ceiling,r.bottom+d.hitHalf+2);
+      }
+      const base=y-.65*rise, size=gateSize();
+      if(raised) return Math.max(ceiling,base-size*3.42-d.textHalf-5);
+      const low=y+unit*.165;
+      if(star && Math.abs(star.x-x)<d.half+Math.max(18,unit*.38)) {
+        // Keep the name in the arch below its emblem, clear of the spark.
+        const below=base-size*1.48+d.textHalf+2;
+        const above=star.y-1.9*star.size-d.hitHalf-14;
+        return Math.max(ceiling,Math.min(low,Math.max(below,above)));
+      }
+      return Math.max(ceiling,low);
+    }
+    // fit() rounds each buffer up to a whole pixel. Do not turn that
+    // fraction back into a full-frame resample. A real zoom still scales.
+    function stampLayer(layer,x,y,width,height) {
+      if (Math.abs(width*ratio-layer.width)<1 && Math.abs(height*ratio-layer.height)<1) {
+        c.setTransform(1,0,0,1,0,0);
+        c.drawImage(layer,Math.round(ratio*x),Math.round(ratio*y));
+        c.setTransform(ratio,0,0,ratio,0,0);
+      } else c.drawImage(layer,x,y,width,height);
+    }
     function draw(p,hunt,t,near,path,trail,pulse) {
       if(!w||!h)return;
       c=use(ctx);
       c.setTransform(ratio,0,0,ratio,0,0);
       c.lineJoin="round";c.lineCap="round";c.globalAlpha=1;
-      const frame=Hollow.camera(w,baseUnit,outer,gateMargin,p.x);
+      const frame=Hollow.camera(playWidth,baseUnit,outer,gateMargin,p.x);
       const zoom=frame.unit/baseUnit;
       unit=frame.unit;rise=baseRise*zoom;
-      camX=frame.x;
+      // Leave room for the vertical chimes, but keep the central doors under
+      // the moon as long as both far signs and the traveller still fit.
+      camX=Math.min(frame.x+(w-playWidth)/2,playWidth-Math.max(outer*unit+gateMargin,p.x*unit+23));
       camY=centreY+(map.spawn.y-p.y)*rise*.53;
       const shift=-p.x*baseUnit*.119;
-      c.drawImage(far,-padX+shift,0,w+2*padX,h);
+      stampLayer(far,-padX+shift,0,w+2*padX,h);
       wake(t);
       if(hunt.found.length===3) whale(t,pulse,shift*.46);
       guideKoi(p,hunt,t);
-      c.drawImage(stone,camX-ox*zoom,camY-oy*zoom,ox*2*zoom,oy*zoom+rise*9);
+      stampLayer(stone,camX-ox*zoom,camY-oy*zoom,ox*2*zoom,oy*zoom+rise*9);
+      if(map.arrival)landing(t);
       // These dots trace the real path, including any bends around water.
       let start=p;
       for(const stop of path) {
@@ -8225,12 +8473,7 @@
         oval(at.x,at.y,unit*(.08+(t-dot.t)*.355),unit*(.029+(t-dot.t)*.098),null,gold,1.28);
       }
       c.globalAlpha=1;
-      if(near>=0){
-        const spot=screen(map.gates[near]);
-        const tone=doors[near].color;
-        halo(spot.x,spot.y-unit*.73,unit*1.64,tone,.29);
-        oval(spot.x,spot.y,unit*1.12,unit*.41,null,tone+"b9",1.48);
-      }
+      if(near>=0)threshold(near,t);
       keepsake(t,hunt);
       lamps(hunt,t,pulse);
       for(let i=0;i<doors.length;i++) {
@@ -8249,19 +8492,16 @@
       }
       c.globalAlpha=1;
       let offscreen=false;
+      const relic=map.relic && pedestal();
       doors.forEach((d,i)=>{
         const at=screen(map.gates[i]);
         const selected=i===near;
         const el=d.label;
-        const edge=d.half, x=Math.min(w-edge,Math.max(edge,at.x));
+        const edge=d.half, x=Math.min(playWidth-edge,Math.max(edge,at.x));
         const foot=screen(p), size=Math.max(unit,26);
         const low=at.y+unit*.165;
         const inFront=Math.abs(foot.x-x)<edge+size*.49 && foot.y>low-19 && foot.y<low+size*1.81+19;
-        let anchor=selected ? at.y-unit*(doors.length>3?2.31:2.61) : inFront?at.y-unit*1.22:low;
-        // On short landscape screens the three notes live at the top right.
-        // Leave their entire tap area clear, including the invisible padding.
-        if(toneBounds && toneBounds.bottom<h*.5 && x+edge>toneBounds.left)
-          anchor=Math.max(anchor,toneBounds.bottom+25);
+        const anchor=signHeight(d,x,at.y,selected||inFront,relic);
         const transform="translate3d("+x.toFixed(1)+"px,"+anchor.toFixed(1)+"px,0) translate(-50%,-50%)";
         if(d.transform!==transform)el.style.transform=d.transform=transform;
         const hidden=Math.abs(at.x-x)>Math.min(edge,unit*.76) || anchor<24 || anchor>h-27;
@@ -8272,8 +8512,8 @@
     }
     function hit(x,y) {
       if(map.relic) {
-        const r=screen(map.relic);
-        if(Math.abs(x-r.x)<Math.max(22,unit*.93) && y>r.y-2.03*unit && y<r.y+.27*unit)
+        const r=pedestal();
+        if(Math.abs(x-r.x)<Math.max(22,r.size*.93) && y>r.y-Math.max(36,2.15*r.size) && y<r.y+Math.max(10,.27*r.size))
           return {kind:"relic"};
       }
       const threshold=Math.max(22,unit);
@@ -8367,11 +8607,14 @@
       hint.toggleAttribute("data-effect",!!d?.effect && !walking);
       label(hint,notice && !d && !walking ? notice:secondary);
       line.classList.toggle("is-close",!!d && !walking);
+      take.toggleAttribute("data-walking",walking);
+      if(d && !walking)take.style.setProperty("--beam",d.color);
       take.hidden=!walking && (!d || d.locked);
       take.disabled=committed || (!walking && !!d?.button.disabled);
       label(take,tr(walking?"止まる":echo?(d?.skip?"答えず進む":"答える"):"門を通る"));
       for(let i=0;i<doors.length;i++){
         const current=String(!walking && i===near);
+        doors[i].label.toggleAttribute("data-heading",target?.kind==="gate" && target.i===i);
         if(doors[i].label.getAttribute("aria-current")!==current)
           doors[i].label.setAttribute("aria-current",current);
       }
@@ -8481,6 +8724,10 @@
       releaseInput();
       take.disabled=true;
       Audio.stopLake();
+      if(!room.echo) {
+        room.departure={index:near,color:d.color,at:clock};
+        if(!still())wake();
+      }
       button.click();
     }
     // Keep the gate and the guide in agreement with the very choice that
@@ -8865,7 +9112,9 @@
       hunt.ring=null;
       committed=false;if(!resumeHere)near=-1;stops=[];target=null;trail=[];notice="";
       if(!resumeHere) {
+        const passed=!same && !echo && room?.departure;
         room=Hollow.plan(state.id,buttons.length,state.visits[state.id]);
+        if(passed)room.arrival={...passed,at:clock};
         room.step=state.steps;room.echo=echo;
         player={x:room.spawn.x,y:room.spawn.y,dirX:0,dirY:-1,facing:1,walk:0,stride:0};
         if(echo){room.relic=null;room.cue="鏡の門　·　どれを見た？";}
@@ -8883,7 +9132,7 @@
       doors=buttons.map((button,i)=>marker(button,i,room.labels));
       const branch=state.id.split("_")[0];
       const stage=state.id.startsWith("det_")?"別の筋":state.id==="below"?"深度∞":
-        state.id==="Omega"?"深度Ω":branch.length===1?"深度 {id}":"零章";
+        state.id==="Omega"?"深度Ω":state.id==="reborn"?"零章（再）":branch.length===1?"深度 {id}":"零章";
       const idStage=tr(stage,{id:branch});
       label($("hollow-chapter"),idStage+"　"+tr("戻り道 {n}本",{n:state.returnPaths}));
       label(heading,tr(room.name));
@@ -9309,7 +9558,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e86", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e87", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -9328,7 +9577,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e86", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e87", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -9440,7 +9689,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e86", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e87", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
