@@ -2278,7 +2278,13 @@ body.in-hollow .hz-bg * { animation-play-state:paused !important; }
   background:linear-gradient(#163044,#031220 73%); border:1px solid currentColor;
   box-shadow:inset 0 0 0 2px #061320,inset 0 0 0 3px #c1edff26,0 2px 0 #030a17,0 4px 12px #010715ba;
 }
-#hollow-doors button:is(:hover,:focus-visible,[aria-current=true]) span {
+#hollow-doors button[data-heading] span, #hollow-doors button:focus-visible span {
+  box-shadow:inset 0 0 0 2px #041026, inset 0 0 0 3px var(--beam),0 0 14px #072c42;
+}
+@media (hover:hover) {
+  #hollow-doors button:not([aria-current=true]):hover span { background:#193746; }
+}
+#hollow-doors button[aria-current=true] span {
   color:var(--night); background:linear-gradient(150deg,#fff9de74,transparent),var(--beam);
   border-color:var(--beam); text-shadow:none; box-shadow:inset 0 0 0 2px #fff5,0 2px 9px #010d19;
 }
@@ -2325,6 +2331,15 @@ body.in-hollow .hz-bg * { animation-play-state:paused !important; }
 #hollow-tones [data-koi] svg { outline:1px dashed var(--beam); outline-offset:3px; box-shadow:0 0 12px color-mix(in srgb,var(--beam),transparent 50%); }
 .hollow-actions { grid-column:3; display:flex; flex-direction:column; align-items:end; gap:8px; justify-self:end; }
 #hollow #hollow-take { min-width:118px; min-height:48px; }
+#hollow #hollow-take:not([data-walking]) {
+  color:#091b27; border-color:var(--beam);
+  background:linear-gradient(155deg,#fff9dbbc,transparent 68%,#07253220),var(--beam);
+  box-shadow:inset 0 0 0 2px #fff5,inset 0 0 0 3px #01142040,0 2px 0 #010917,0 4px 14px #020d19b0;
+}
+#hollow #hollow-take[data-walking] {
+  background:var(--enamel); color:#f6ebd8; border-color:#d6d8cc91; box-shadow:var(--bezel);
+}
+#hollow-take[data-walking]::before { content:""; width:3px; height:.85em; border-inline:2px solid; box-sizing:content-box; }
 #hollow #hollow-take:disabled { opacity:.62; }
 #soundings {
   width:min(88vw,490px); max-height:84vh; max-height:84dvh; box-sizing:border-box;
@@ -2390,6 +2405,7 @@ html:lang(en) :is(#hollow,#soundings) :is(button,#hollow-place,#hollow-line,#hol
 }
 @media(orientation:landscape) and (max-height:550px) {
   #hollow { --mx:12px; --stick:clamp(74px,20vh,94px); --low:max(env(safe-area-inset-bottom),9px); }
+  #hollow #hollow-doors button { min-height:44px; }
   #hollow header { padding-top:max(5px,env(safe-area-inset-top)); }
   #hollow-chapter { display:none; }
   #hollow-place { font-size:.94rem; }
@@ -2405,12 +2421,18 @@ html:lang(en) :is(#hollow,#soundings) :is(button,#hollow-place,#hollow-line,#hol
   .hollow-actions { gap:3px; }
   #hollow .hollow-actions button { min-width:54px; min-height:44px; padding:0 10px; font-size:.78rem; }
 }
+/* Keep the three chimes beside the gates, out of the path to the star. */
+@media (orientation:landscape) and (min-height:298px) and (max-height:550px) {
+  .hollow-hunt { right:max(6px,env(safe-area-inset-right)); top:calc(max(5px,env(safe-area-inset-top)) + 46px); }
+  #hollow-tones { flex-direction:column; }
+  #hollow-tones::before { inset:20px auto 20px 50%; width:1px; height:auto; }
+}
 #hollow-doors button[data-short] span { min-width:24px; }
 #hollow-guide { white-space:nowrap; }
 #hollow header button { white-space:nowrap; }
 #hollow-take:not([hidden]) { white-space:nowrap; }
 #hollow-chapter { font-size:.74rem; letter-spacing:.06em; }
-html:lang(en) #hollow-chapter { letter-spacing:0; }
+html:lang(en) #hollow-chapter { letter-spacing:0; text-wrap:balance; }
 #hollow-line { font-size:calc(clamp(1rem,2vh,1.33rem) * var(--reading-scale)); }
 #hollow-hint { font-size:calc(.89rem * var(--reading-scale)); line-height:1.5; color:#d7e6f0; }
 #hollow-hint[data-effect] { color:#ffe29e; font-weight:500; font-variant-numeric:tabular-nums; }
@@ -2443,6 +2465,8 @@ html:lang(en) #hollow-chapter { letter-spacing:0; }
 }
 @media (max-width:380px) {
   #hollow .hollow-actions button { padding-inline:7px; }
+  html:lang(en) #hollow header button { padding-inline:5px; }
+  html:lang(en) #hollow header > div { max-width:min(43vw,100vw - 194px); }
   #hollow-take:not([hidden]) { font-size:.73rem; }
 }
 

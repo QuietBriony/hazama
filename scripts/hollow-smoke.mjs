@@ -140,6 +140,70 @@ for(const id of Object.keys(nodes)) {
   }
 }
 const start=plan("zero",2,1);
+// In a short projection the label for Trace used to take a tap on the
+// memory star. Check the entire hit box, including its invisible padding.
+{
+  const projection=[
+    "({map,unit,rise,camX,camY,doors,overlays})=>{",
+    extract(/    function screen\(p\) \{ return \{x:camX[^\n]*/),
+    extract(/    function gateSize\(\)[^\n]*/),
+    extract(/    function pedestal\(\) \{[\s\S]*?\n    \}/),
+    extract(/    function signHeight\([\s\S]*?\n    \}/),
+    extract(/    function hit\(x,y\) \{[\s\S]*?\n    \}/),
+    "return {screen,gateSize,pedestal,signHeight,hit};}"
+  ];
+  const project=vm.runInNewContext(projection.join("\n"),{Hollow:world,swimmer:null});
+  for(const [width,height] of [[390,844],[1280,800],[844,390],[568,320],[480,320]]) {
+    const play=height<550?width-54:width;
+    for(const n of [3,4,5])for(const visit of [1,2]){
+      const map=plan("A",n,visit),unit=world.baseUnit(play,height,n);
+      const rise=Math.min(height*.0305,unit*(n>2?1.02:.85));
+      const v=project({map,unit,rise,camX:play/2,camY:height*.515,doors:map.gates,overlays:[]});
+      const star=v.pedestal(), tip=star.y-star.size*1.876;
+      assert.equal(v.hit(star.x,tip)?.kind,"relic");
+      for(const gate of map.gates) {
+        const d={half:width<768?36:49,hitHalf:23,textHalf:16};
+        const p=v.screen(gate);
+        const low=v.signHeight(d,p.x,p.y,false,star);
+        if(Math.abs(star.x-p.x)<d.half)assert.ok(low+d.hitHalf<tip,
+          "memory star covered at "+[width,height,n,visit]);
+        const close=v.signHeight(d,p.x,p.y+rise*5,true,star);
+        assert.ok(close+d.textHalf<p.y+rise*4.35-v.gateSize()*2.3,"the raised sign clears its emblem");
+      }
+    }
+  }
+}
+// Background buffers are rounded up to a physical pixel. Fractional DPI
+// should not resample an entire lake. A real change in zoom still should.
+{
+  const calls=[],c={drawImage(...args){calls.push(args);},setTransform(...args){this.matrix=args;}};
+  const stamp=vm.runInNewContext(extract(/    function stampLayer\([\s\S]*?\n    \}/)+"\nstampLayer",
+    {c,ratio:1.8});
+  const layer={width:890,height:1520};
+  stamp(layer,-52.17,0,494.34,844);
+  assert.deepEqual(calls.pop(),[layer,-94,0]);
+  assert.deepEqual(c.matrix,[1.8,0,0,1.8,0,0]);
+  stamp(layer,11.33,4,401,744);
+  assert.deepEqual(calls.pop(),[layer,11.33,4,401,744]);
+}
+// One accepted passage leaves one emblem. A stale or locked door leaves
+// nothing, and answers at the mirror never look like an ordinary crossing.
+for(const condition of ["open","still","locked","disabled","stale","mirror"]) {
+  let clicks=0,wakes=0;
+  const button={disabled:condition==="disabled",click(){clicks++;}};
+  const room={step:2,echo:condition==="mirror"};
+  const commit=vm.runInNewContext(extract(/    function commit\(\) \{[\s\S]*?\n    \}/)+"\ncommit",{
+    room,clock:12,near:0,doors:[{button,color:"#abc",locked:condition==="locked"}],
+    state:{steps:condition==="stale"?3:2},choicesEl:{contains:b=>b===button,querySelector:()=>null},
+    stops:[],take:{},committed:false,open:()=>true,releaseInput(){},Audio:{stopLake(){}},
+    still:()=>condition==="still",wake(){wakes++;}
+  });
+  commit();commit();
+  const marked=condition==="open" || condition==="still";
+  assert.equal(clicks,Number(marked || condition==="mirror"),condition);
+  assert.equal(wakes,Number(condition==="open"),condition);
+  assert.deepEqual(room.departure && {...room.departure},marked?{index:0,color:"#abc",at:12}:undefined,condition);
+}
 // The garden used to replace the only question an arriving walker could hear.
 {
   const state={};
