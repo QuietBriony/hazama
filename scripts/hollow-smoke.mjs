@@ -140,11 +140,48 @@ for(const id of Object.keys(nodes)) {
   }
 }
 const start=plan("zero",2,1);
+// A tied star gets its own line on crossing a sluice. The act of
+// approaching a gate must not consume it or rewrite a later visit.
+{
+  const state={}, jaReplies=new Set(), enReplies=new Set();
+  const knot=vm.runInNewContext(
+    extract(/  const StarKnot = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/)+"\nStarKnot",
+    {state,Hollow:world,tr:text=>text});
+  const before=JSON.stringify(nodes);
+  for(const id of memories) {
+    assert.ok(en[world.memoryNames[id]] && knot.mark(id),id);
+    for(const choice of nodes.A.choices) {
+      state.stars={carried:id,tied:"A",seen:new Set(["A"])};
+      assert.equal(knot.cross("zero_hold",nodes.zero_hold,{from:"zero"}),nodes.zero_hold);
+      const cue=knot.cross("A",nodes.A,{from:"zero_hold"}).lines.at(-1);
+      assert.equal(cue.knot,id);
+      assert.ok(en[cue.t]?.includes("{star}"));
+      assert.equal(cue.values.star,world.memoryNames[id]);
+      assert.equal(state.stars.carried,id);
+      state.activeTrunk=choice.trunk || (choice.kind==="surface" ? "soma" : "deep");
+      const to=state.activeTrunk==="deep" ? "det_mirror" : choice.to;
+      const arrival={from:"A",kind:choice.kind};
+      const result=knot.cross(to,nodes[to],arrival), line=result.lines[0];
+      assert.equal(line.knot,id);
+      assert.equal(line.t,line.landing);
+      assert.equal(result.choices,nodes[to].choices);
+      assert.equal(result.lines[1],nodes[to].lines[0]);
+      assert.ok(line.t && en[line.t],id+" / "+to);
+      jaReplies.add(line.t);enReplies.add(en[line.t]);
+      assert.equal(state.stars.carried,null);
+      assert.equal(state.stars.tied,"A");
+      assert.equal(knot.cross(to,nodes[to],arrival),nodes[to]);
+    }
+  }
+  assert.equal(jaReplies.size,memories.size*nodes.A.choices.length);
+  assert.equal(enReplies.size,jaReplies.size);
+  assert.equal(JSON.stringify(nodes),before);
+}
 // In a short projection the label for Trace used to take a tap on the
 // memory star. Check the entire hit box, including its invisible padding.
 {
   const projection=[
-    "({map,unit,rise,camX,camY,doors,overlays})=>{",
+    "({map,unit,rise,camX,camY,doors,overlays,dial})=>{",
     extract(/    function screen\(p\) \{ return \{x:camX[^\n]*/),
     extract(/    function gateSize\(\)[^\n]*/),
     extract(/    function pedestal\(\) \{[\s\S]*?\n    \}/),
@@ -158,12 +195,18 @@ const start=plan("zero",2,1);
     for(const n of [3,4,5])for(const visit of [1,2]){
       const map=plan("A",n,visit),unit=world.baseUnit(play,height,n);
       const rise=Math.min(height*.0305,unit*(n>2?1.02:.85));
-      const v=project({map,unit,rise,camX:play/2,camY:height*.515,doors:map.gates,overlays:[]});
+      const dial={x:-100,y:-100,r:22};
+      const v=project({map,unit,rise,camX:play/2,camY:height*.515,doors:map.gates,overlays:[],dial});
+      map.knot="A";
+      assert.equal(v.hit(dial.x,dial.y)?.kind,"moon");
       const star=v.pedestal(), tip=star.y-star.size*1.876;
+      dial.x=star.x;dial.y=tip;
       assert.equal(v.hit(star.x,tip)?.kind,"relic");
       for(const gate of map.gates) {
         const d={half:width<768?36:49,hitHalf:23,textHalf:16};
         const p=v.screen(gate);
+        dial.x=p.x;dial.y=p.y-unit*2;
+        assert.equal(v.hit(dial.x,dial.y)?.kind,"gate","gate crest in front of moon");
         const low=v.signHeight(d,p.x,p.y,false,star);
         if(Math.abs(star.x-p.x)<d.half)assert.ok(low+d.hitHalf<tip,
           "memory star covered at "+[width,height,n,visit]);

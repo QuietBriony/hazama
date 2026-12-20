@@ -8,6 +8,7 @@ import { localeSource } from "./reading-locale-smoke.mjs";
 const source = readFileSync(new URL("../slice.js", import.meta.url), "utf8");
 const pathSource = source.match(/  const GardenPath = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/)[0];
 const GardenPath = vm.runInNewContext(pathSource + "\nGardenPath");
+const knotSource = source.match(/  const StarKnot = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/)[0];
 const followSource = source.match(/  const Follow = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/)?.[0];
 assert.ok(followSource, "production scroll-follow controller exists");
 for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]) {
@@ -91,7 +92,7 @@ function harness(reduced = false) {
   for (const [name, kind] of [["renderChoices", "normal"], ["renderEchoChoices", "echo"], ["renderEdgeChoices", "edge"]]) {
     context[name] = () => { context.setBusy(false); choices.push(kind); };
   }
-  vm.runInContext(localeSource + "\n" + production + "\n" + buttonListener, context);
+  vm.runInContext([localeSource,knotSource,production,buttonListener].join("\n"), context);
   function advance(ms) {
     const end = now + ms;
     for (;;) {
@@ -102,6 +103,23 @@ function harness(reduced = false) {
     now = end;
   }
   return { context, state, scene, button, choices, advance, get saves() { return saves; } };
+}
+
+// Only this night's selection can cross zero. Opening a second night
+// with no new discoveries, or untying the star, leaves the cue silent.
+for (const tied of ["J_soma",null]) {
+  const h=harness(true);
+  h.context.Hollow={memoryNames:{J_soma:"水底の粒"}};
+  h.state.stars={seen:new Set(["J_soma","A"]),tied,carried:"A"};
+  h.context.renderNode("zero"); h.advance(60000);
+  assert.equal(h.state.stars.seen.size,0);
+  assert.equal(h.state.stars.carried,tied);
+  assert.equal(h.state.stars.tied,null);
+  h.context.renderNode("A"); h.advance(60000);
+  assert.equal(h.scene.textContent.includes("水底の粒"),!!tied);
+  assert.doesNotMatch(h.scene.textContent,/\{star\}/);
+  h.context.renderNode("zero"); h.advance(60000);
+  assert.equal(h.state.stars.carried,null);
 }
 
 // The garden and fish are a one-trip prelude, never a change to the authored node.
