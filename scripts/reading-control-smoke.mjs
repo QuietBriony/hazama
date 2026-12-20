@@ -72,7 +72,7 @@ function harness(reduced = false) {
   const node = (title) => ({ title, lines, choices: [] });
   const state = { steps: 0, visits: {}, cycle: 0, legacy: { maxRank: 0 }, observer: 1, dread: 0, rank: 0, echoDone: {}, attunement: 0, returnPaths: 5, maxSink: 0.5, resisted: 0, refused: 0 };
   const context = vm.createContext({
-    state, GardenPath, DATA: { start: "zero", nodes: { zero: node("entry"), A: node("junction"), Q: node("echo") }, edge: { sankLines: lines, heldLines: lines } },
+    state, GardenPath, landFocus: false, DATA: { start: "zero", nodes: { zero: node("entry"), A: node("junction"), Q: node("echo") }, edge: { sankLines: lines, heldLines: lines } },
     document: { createElement: () => new Element(), body: new Element() },
     $: (id) => id === "reveal-now" ? button : place,
     sceneEl: scene, choicesEl: new Element(), readingFinish: null, sceneSkipHandler: null, revealToken: 0,
@@ -103,6 +103,21 @@ function harness(reduced = false) {
     now = end;
   }
   return { context, state, scene, button, choices, advance, get saves() { return saves; } };
+}
+
+// Entering a book by keyboard should give Page Down to the text. WebKit
+// can report a closed dialog's button for one more turn. Keep real focus
+// in open settings and let a walk own its heading.
+for (const origin of ["cover","garden","mouse","settings","walk"]) {
+  const h=harness(true), doc=h.context.document, calls=[];
+  h.context.landFocus=origin!=="mouse";
+  if(origin==="walk")h.context.Preferences.walk={};
+  doc.activeElement=origin==="garden" || origin==="settings"
+    ? {closest:sel=>origin==="garden" && sel==="dialog:not([open])"} : doc.body;
+  h.scene.focus=opts=>calls.push(opts.preventScroll);
+  h.context.renderNode("zero"); h.advance(60000);
+  h.context.renderNode("A"); h.advance(60000);
+  assert.deepEqual(calls,["cover","garden"].includes(origin) ? [true] : [],origin);
 }
 
 // Only this night's selection can cross zero. Opening a second night
