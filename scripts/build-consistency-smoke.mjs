@@ -857,7 +857,12 @@ hasRe(/content: "↑"; content: "↑" \/ "";/, "E57 retreat glyph alt text");
 hasRe(/content: "⤳"; content: "⤳" \/ "";/, "E57 surface glyph alt text");
 hasRe(/\.hz-choices \.hz-choice:focus-visible, \.hz-edge-record summary:focus-visible \{ outline-offset: -3px; \}/, "E57 focus ring drawn inside clipping parents");
 // (4) レイアウト・色: 低い表示で本文を確保・濃くの phase 上書き
-hasRe(/@media \(max-height: 520px\) \{[^}]*\.hz-app \{ overflow-y: auto; \}/, "E57 low-height layout scrolls the app");
+// Keep the scroll contract even when the same rule adds safe-area padding.
+hasRe(/@media\s*\(max-height:\s*520px\)\s*\{\s*\.hz-app\s*\{\s*overflow-y:\s*auto;\s*(?:padding-top:[^;}]+;\s*)?\}/, "E57 low-height layout scrolls the app");
+const shortLandscape = css.match(/@media\s*\(min-width:\s*540px\) and \(max-height:\s*520px\) and \(orientation:\s*landscape\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/)?.[1] || "";
+assert(/\.hz-app\s*\{[^}]*display:\s*grid;/.test(shortLandscape) &&
+  /\.hz-scene\s*\{[^}]*grid-area:\s*3\/1;/.test(shortLandscape) &&
+  /\.hz-choices\s*\{[^}]*grid-area:\s*3\/2;/.test(shortLandscape), "E86 short landscape keeps text and choices side by side");
 hasRe(/@media \(max-height: 520px\) \{[\s\S]*?\.hz-scene \{ flex: 0 0 auto; height: max\(8\.5em, 62dvh\)/, "E57 low-height layout reserves scene height");
 hasRe(/prefers-contrast: more\)\s*\{[\s\S]*?body\[data-phase\] \{ --ink-dim: #b3c0cd/, "E57 contrast-more overrides phase palettes");
 // (5) runtime: Mandala の未計測ガード・読書優先 OFF の再計測・clearRun・SW の lp.html precache と optional 再走・boot の disarm
