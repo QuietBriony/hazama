@@ -2049,6 +2049,7 @@ html:lang(en) :is(#hollow,#soundings) :is(button,#hollow-place,#hollow-line,#hol
   #hollow-chapter { font-size:.65rem; }
   #hollow-doors button span { padding:5px 9px; font-size:.78rem; }
   #hollow:is([data-count="3"],[data-count="4"],[data-count="5"]) #hollow-doors button span { padding:4px 5px; font-size:.75rem; letter-spacing:0; }
+  html:lang(en) #hollow[data-count="5"] #hollow-doors button span { padding-inline:clamp(2px,5vw - 14px,5px); }
   .hollow-caption { bottom:calc(var(--low) + var(--stick) + 13px); width:92vw; }
   #hollow-line { font-size:1rem; letter-spacing:.02em; }
   #hollow-hint { font-size:.75rem; letter-spacing:0; margin-top:3px; }
