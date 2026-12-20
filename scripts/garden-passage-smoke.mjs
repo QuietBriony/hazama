@@ -299,14 +299,57 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
     assert(en[name]);
   }
 }
-console.log("528 stroll smoke PASS (banks, deck, guide, three koi, canvas fallback)");
+const { GardenPath, Inlet } = harness();
+// Exercise the actual painter without a rasterizer. At rest the second frame
+// must keep its moving targets without retracing the whole bridge.
+{
+  let lines=0;
+  const skip=()=>{}, gradient=()=>({addColorStop:skip});
+  function canvas() {
+    const image={width:390,height:844,getContext:()=>ctx};
+    const ctx={canvas:image,createLinearGradient:gradient,createRadialGradient:gradient,
+      lineTo(){lines++;},moveTo:skip,arc:skip,ellipse:skip,rect:skip,clip:skip,drawImage:skip,
+      beginPath:skip,closePath:skip,fill:skip,stroke:skip,fillRect:skip,clearRect:skip,
+      translate:skip,rotate:skip,scale:skip,save:skip,restore:skip,bezierCurveTo:skip,quadraticCurveTo:skip};
+    return image;
+  }
+  const source=js.slice(js.indexOf("  function paintKoi("),js.indexOf("  function stroll528("));
+  const brush=js.match(/  function lakeBrush\(context\) \{[\s\S]*?\n  \}/)[0];
+  const paintGarden=vm.runInNewContext(source+"\n"+brush+"\npaintGarden",
+    {GardenPath,Inlet,document:{createElement:canvas}});
+  const screen=canvas(),tide=Inlet.empty(),paint=paintGarden(screen,screen.getContext(),tide);
+  const p={x:0,z:GardenPath.home,yaw:0,tilt:0,stones:Inlet.bridge(tide,null).stones,
+    tune:"first",inlays:[],carried:[]};
+  let time=0;
+  function frame(changes={}) {
+    lines=0;
+    paint(Object.assign(p,changes),time+=.1,null,GardenPath.dock(screen.width,screen.height));
+    return lines;
+  }
+  const start=frame(), hand=p.hit.y, marks=p.inlays.slice();
+  assert.ok(marks.length);
+  assert.ok(frame()<start/2);
+  assert.notEqual(p.hit.y,hand);
+  assert.deepEqual(p.inlays,marks);
+  frame({moving:true,z:4.5});
+  assert.ok(p.inlays.length && p.inlays.every(m=>m.stone.z>4.5));
+  frame({moving:false});
+  tide.seeds=[2,2,1];
+  frame({tune:"second",stones:Inlet.bridge(tide,null).stones});
+  assert.ok(p.inlays.length && p.inlays.every(m=>m.stone===p.stones[m.stone.i]));
+  frame({peek:true});
+  assert.equal(p.inlays.length,0);
+  assert.equal(p.hit,null);
+  frame({peek:false,yaw:Math.PI});
+  assert.ok(p.inlays.length && p.inlays.every(m=>m.stone.z<4.5));
+}
+console.log("528 stroll smoke PASS (banks, deck, guide, three koi, cached scenery, stone targets, canvas fallback)");
 
 // The landing order is a musical phrase, including when several seeds share an island.
-const { Inlet } = harness();
 assert.deepEqual(Array.from(Inlet.bridge(Inlet.empty(),null).stones,s=>[s.tree,s.z,s.answer]),
   [[0,1.5,""],[1,4.5,""],[2,7.5,""]]);
 {
-  const { fish, current, dock } = harness().GardenPath;
+  const { fish, current, dock } = GardenPath;
   for (const [w,h,layout] of [[740,360,"side"],[420,420,"compact"],[320,568,"compact"],[390,844,"below"]]) {
     const berth = dock(w,h);
     assert.equal(berth.layout,layout);
@@ -341,6 +384,11 @@ for(const seeds of phrases) {
   const before=JSON.stringify(stones);
   assert.equal(Inlet.koiGuide(null,stones,[]),-1);
   for(const koi of [-1,0,1,2]) {
+    if(koi>=0) {
+      assert.match(Inlet.koiLine(koi,stones,false),seeds.includes(koi) ? /音を探している/ : /光の糸/);
+      assert.match(Inlet.koiLine(koi,null,true),/背に/);
+      assert.doesNotMatch(Inlet.koiLine(koi,null,false),/音を探している|背に/);
+    }
     for(const found of [[],[0],[1],[2],[0,1],[0,2],[2,1],[0,1,2]]) {
       const expected=found.some(i=>seeds[i]===koi) ? -1 : seeds.indexOf(koi);
       assert.equal(Inlet.koiGuide({koi},stones,found),expected);

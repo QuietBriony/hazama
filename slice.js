@@ -4256,10 +4256,16 @@
     });
     const ripples = Array.from({length:560},()=>[rnd(),rnd(),rnd()]);
     const motes = Array.from({length:110},()=>[rnd()*16-8,rnd()*19-5,rnd()*2.8+.27]);
+    const deck=(x,z,h=0)=>[x,height(z)+h,z];
+    // The grain belongs to the planks. Build it once, not on every footstep.
+    const grain=Array.from({length:15},(_,n)=>Array.from({length:21},(_,j)=>{
+      const x=sin(j*84+n*13)*.89,z=n*.6+.05+(j*53%17)*.03;
+      return [deck(x,z),deck(x+.027+sin(n*j)*.035,z+.012),deck(x-.05,z+.014)];
+    }));
 
     // One opaque surface is shared by the distant view and the pond mirror.
     // Turning the camera never allocates a new surface per frame.
-    let background, shade, view, tune;
+    let background, foreground, shade, view, tune;
     function layer(alpha) {
       const image=document.createElement("canvas");
       image.width=canvas.width; image.height=canvas.height;
@@ -4276,6 +4282,14 @@
         background=layer(false);
         view=null;
       }
+      // Reuse the old vignette buffer for solid scenery. Never retain an
+      // extra full-screen image or a copy of each camera angle.
+      if (!shade || shade.w!==W || shade.h!==H) {
+        foreground=layer(true);
+        const edge=ctx.createRadialGradient(W*.5,H*.44,H*.1,W*.5,H*.5,Math.hypot(W,H)*.55);
+        edge.addColorStop(0,"transparent"); edge.addColorStop(1,"#050a1b82");
+        shade={w:W,h:H,edge};
+      }
       const f = p.peek ? Math.min(H*1.13,Math.max(W*.63,Math.min(H*.93,W*1.04))) : Math.min(H*.90,W*.98);
       const horizon = H * (p.peek ? -.04 : .43 - .045*clamp((W/H-.45)/.65,0,1) + p.tilt);
       const yaw = p.peek ? PI/2 : p.yaw, c = cos(yaw), s = sin(yaw);
@@ -4289,7 +4303,6 @@
       const radius = p.peek ? Math.min(W,H)*.106 : f*.074, rise = p.peek ? H*.5 : f*.257;
       const moonUp = cos(moon) > 0 && mx > -W && mx < 2*W;
       p.hit = p.skiff = null;
-      p.inlays.length=0;
       function skyline(ctx) {
         const sky = wash(ctx,horizon-f*.57,horizon,[[0,"#06162f"],[.35,"#233364"],[.65,"#834d7a"],[.87,"#de7458"],[1,"#ffbc6e"]]);
         ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
@@ -4374,84 +4387,122 @@
         ctx.fillStyle=lit?"#ffe4a6c7":r>.48?"#f2b08e47":"#291c3c2e";
         ctx.fillRect(x,y,(r*.026+.006)*W*(.35+v),1+r*v*2);
       }
-      // Clip each face against the eye before projection, including when looking back.
-      function face(points,color) {
-        const vertices=points.map(([x,y,z])=>[(x-cx)*c-(z-cz)*s,eye-y,(x-cx)*s+(z-cz)*c]);
-        const clip=[], near=.08;
-        let prev=vertices[vertices.length-1];
-        for(const v of vertices) {
-          if((prev[2]>=near)!==(v[2]>=near)) {
-            const t=(near-prev[2])/(v[2]-prev[2]);
-            clip.push([prev[0]+(v[0]-prev[0])*t,prev[1]+(v[1]-prev[1])*t,near]);
-          }
-          if(v[2]>=near) clip.push(v);
-          prev=v;
+      function terrain(ctx) {
+        p.inlays.length=0;
+        // Clip through the near plane before projecting. Reuse the same
+        // screen coordinates for every face, including on the return walk.
+        const screen=[], near=.08;
+        let used;
+        function vertex(x,y,z) {
+          screen[used++]=W/2+x*f/z;
+          screen[used++]=horizon+y*f/z;
         }
-        if(clip.length>=3) fill(ctx,clip.map(([x,y,z])=>[W/2+x*f/z,horizon+y*f/z]),color);
-      }
-      for(const [z,l] of [[0,-6.1],[9,18]]) {
-        face([[-6,.215,z],[6,.215,z],[6,.215,l],[-6,.215,l]],"#66504b");
-        face([[-5,.22,z],[5,.22,z],[5,.22,l],[-5,.22,l]],wash(ctx,horizon,H,[[0,"#ecc181"],[1,"#54404b"]]));
-        for(const sign of [-1,1]) face([[sign*3.7,.225,z],[sign*6,.225,z],[sign*6,.225,l],[sign*1,.225,l]],"#485137");
-      }
-      for(const [x,z,r,color] of gravel) {
-        const [u,k]=project(x,z), y=horizon+(eye-.22)*k;
-        if(k>0 && u>0 && u<W && y<=H && k*r>.55) oval(ctx,u,y,k*r,k*r*.52,color);
-      }
-      const deck=(x,z,h=0)=>[x,height(z)+h,z];
-      if (!p.peek && (c<0 || (cz<0 && abs(s)>.4))) {
-        // A short timber jetty runs past the edge of the gravel into open water.
-        face([deck(-1.16,-5.46),deck(1.16,-5.46),deck(1.16,-9.06),deck(-1.16,-9.06)],"#281e2c");
-        for (let j=0;j<10;j++) {
-          const a=-9.06+.36*j,b=a+.339;
-          face([deck(-1.16,a),deck(1.16,a),deck(1.16,b),deck(-1.16,b)],["#8e5948","#9b6753","#815143"][j%3]);
-          face([deck(-1.16,a),deck(1.16,a),deck(1.16,a+.018),deck(-1.16,a+.018)],"#ffc882b8");
-          for(let n=0;n<5;n++) {
-            const x=sin(37*j+n*13)*.74,z=a+.055+n*.056;
-            face([deck(x-.4,z),deck(x+.36,z+.007),deck(x,z+.018)],n%2 ? "#ffc37d59" : "#502c3166");
-          }
-          for (const x of [-.94,.94]) {
-            face([deck(x-.024,a+.13),deck(x+.024,a+.13),deck(x+.024,a+.18),deck(x-.024,a+.18)],"#3b2928");
-          }
-        }
-        for(const x of [-1.12,1.12]) {
-          const cord=t=>deck(x,-8.85+2.5*t,.35-.16*sin(PI*t));
-          const edge=Array.from({length:12},(_,i)=>cord(i/11));
-          face([...edge,...edge.slice().reverse().map(([u,y,z])=>[u,y-.029,z])],"#e1ac69");
-        }
-      }
-      // The pond camera faces away from the bridge, beyond its near clip plane.
-      if (!p.peek) for(let i=0;i<15;i++) {
-        const n= c>0 ? 14-i : i, a=n*.6, b=(n+1)*.6;
-        face([deck(-1.16,a),deck(1.16,a),deck(1.16,b),deck(-1.16,b)],"#292433");
-        for(const sign of [-1,1]) {
-          const x=1.16*sign;
-          face([deck(x,a),deck(x,b),deck(x,b,-.18),deck(x,a,-.18)],"#342835");
-          face([deck(x,a+.01,.008),deck(.98*sign,a+.01,.008),deck(.98*sign,b,.008),deck(x,b,.008)],sign===1?"#ca9664":"#8e7363");
-        }
-        face([deck(-.97,a+.016),deck(.97,a+.016),deck(.97,b),deck(-.97,b)],
-          ["#927669","#a1816b","#8c7163","#a78471","#927965"][n%5]);
-        face([deck(.8,a+.016),deck(.955,a+.016),deck(.955,b),deck(.88,b)],"#ffd78c7d");
-        if (n%5===2) {
-          const stone=p.stones[(n-2)/5], {z,tree}=stone;
-          const [u,k]=project(0,z), v=horizon+(eye-height(z))*k;
-          const r=k*.275, h=r*clamp((v-horizon)/f,.08,1);
-          if (k>0 && k<f && v-h<H && v+h>0 && u+r>0 && u-r<W) {
-            const color=Inlet.colors[tree];
-            for (const sign of [-1,1]) {
-              face([deck(.28*sign,z-.026),deck(.91*sign,z-.008),deck(.91*sign,z+.008),deck(.28*sign,z+.026)],color+"bd");
+        function face(points,color) {
+          used=0;
+          const end=points[points.length-1];
+          let px=(end[0]-cx)*c-(end[2]-cz)*s, py=eye-end[1], pz=(end[0]-cx)*s+(end[2]-cz)*c;
+          for(const point of points) {
+            const dx=point[0]-cx, dz=point[2]-cz;
+            const x=dx*c-dz*s, y=eye-point[1], z=dx*s+dz*c;
+            if((pz>=near)!==(z>=near)) {
+              const t=(near-pz)/(z-pz);
+              vertex(px+(x-px)*t,py+(y-py)*t,near);
             }
-            glow(ctx,u,v,r*1.8,color+"46");
-            ctx.drawImage(seals[tree],u-r,v-h,2*r,2*h);
-            p.inlays.push({stone,u,v,r,h});
+            if(z>=near) vertex(x,y,z);
+            px=x; py=y; pz=z;
+          }
+          if(used<6)return;
+          ctx.beginPath();
+          for(let i=0;i<used;i+=2)ctx.lineTo(screen[i],screen[i+1]);
+          ctx.closePath(); ctx.fillStyle=color; ctx.fill();
+        }
+        for(const [z,l] of [[0,-6.1],[9,18]]) {
+          face([[-6,.215,z],[6,.215,z],[6,.215,l],[-6,.215,l]],"#66504b");
+          face([[-5,.22,z],[5,.22,z],[5,.22,l],[-5,.22,l]],wash(ctx,horizon,H,[[0,"#ecc181"],[1,"#54404b"]]));
+          for(const sign of [-1,1]) face([[sign*3.7,.225,z],[sign*6,.225,z],[sign*6,.225,l],[sign*1,.225,l]],"#485137");
+        }
+        for(const [x,z,r,color] of gravel) {
+          const [u,k]=project(x,z), y=horizon+(eye-.22)*k;
+          if(k>0 && u>0 && u<W && y<=H && k*r>.55) oval(ctx,u,y,k*r,k*r*.52,color);
+        }
+        if (!p.peek && (c<0 || (cz<0 && abs(s)>.4))) {
+          // A short timber jetty runs past the edge of the gravel into open water.
+          face([deck(-1.16,-5.46),deck(1.16,-5.46),deck(1.16,-9.06),deck(-1.16,-9.06)],"#281e2c");
+          for (let j=0;j<10;j++) {
+            const a=-9.06+.36*j,b=a+.339;
+            face([deck(-1.16,a),deck(1.16,a),deck(1.16,b),deck(-1.16,b)],["#8e5948","#9b6753","#815143"][j%3]);
+            face([deck(-1.16,a),deck(1.16,a),deck(1.16,a+.018),deck(-1.16,a+.018)],"#ffc882b8");
+            for(let n=0;n<5;n++) {
+              const x=sin(37*j+n*13)*.74,z=a+.055+n*.056;
+              face([deck(x-.4,z),deck(x+.36,z+.007),deck(x,z+.018)],n%2 ? "#ffc37d59" : "#502c3166");
+            }
+            for (const x of [-.94,.94]) {
+              face([deck(x-.024,a+.13),deck(x+.024,a+.13),deck(x+.024,a+.18),deck(x-.024,a+.18)],"#3b2928");
+            }
+          }
+          for(const x of [-1.12,1.12]) {
+            const cord=t=>deck(x,-8.85+2.5*t,.35-.16*sin(PI*t));
+            const edge=Array.from({length:12},(_,i)=>cord(i/11));
+            face([...edge,...edge.slice().reverse().map(([u,y,z])=>[u,y-.029,z])],"#e1ac69");
           }
         }
-        for(let j=0;j<21;j++) {
-          const x=sin(j*84+n*13)*.89,z=a+.05+(j*53%17)*.03;
-          face([deck(x,z),deck(x+.027+sin(n*j)*.035,z+.012),deck(x-.05,z+.014)],j%2?"#50323d82":"#ffd4a581");
+        // The pond camera faces away from the bridge, beyond its near clip plane.
+        if (!p.peek) for(let i=0;i<15;i++) {
+          const n= c>0 ? 14-i : i, a=n*.6, b=(n+1)*.6;
+          // Even the farthest corner is behind the viewer.
+          if ((1.16*abs(s)-cx*s)+((c>0?b:a)-cz)*c<near) continue;
+          face([deck(-1.16,a),deck(1.16,a),deck(1.16,b),deck(-1.16,b)],"#292433");
+          for(const sign of [-1,1]) {
+            const x=1.16*sign;
+            face([deck(x,a),deck(x,b),deck(x,b,-.18),deck(x,a,-.18)],"#342835");
+            face([deck(x,a+.01,.008),deck(.98*sign,a+.01,.008),deck(.98*sign,b,.008),deck(x,b,.008)],sign===1?"#ca9664":"#8e7363");
+          }
+          face([deck(-.97,a+.016),deck(.97,a+.016),deck(.97,b),deck(-.97,b)],
+            ["#927669","#a1816b","#8c7163","#a78471","#927965"][n%5]);
+          face([deck(.8,a+.016),deck(.955,a+.016),deck(.955,b),deck(.88,b)],"#ffd78c7d");
+          if (n%5===2) {
+            const stone=p.stones[(n-2)/5], {z,tree}=stone;
+            const [u,k]=project(0,z), v=horizon+(eye-height(z))*k;
+            const r=k*.275, h=r*clamp((v-horizon)/f,.08,1);
+            if (k>0 && k<f && v-h<H && v+h>0 && u+r>0 && u-r<W) {
+              const color=Inlet.colors[tree];
+              for (const sign of [-1,1]) {
+                face([deck(.28*sign,z-.026),deck(.91*sign,z-.008),deck(.91*sign,z+.008),deck(.28*sign,z+.026)],color+"bd");
+              }
+              glow(ctx,u,v,r*1.8,color+"46");
+              ctx.drawImage(seals[tree],u-r,v-h,2*r,2*h);
+              p.inlays.push({stone,u,v,r,h});
+            }
+          }
+          for(let j=0;j<grain[n].length;j++)face(grain[n][j],j%2?"#50323d82":"#ffd4a581");
         }
       }
-      for(const o of seen) {
+      // The fixed banks, bridge and distant trees can share a transparent
+      // layer at rest. Keep every prop in front of Aida or the boat in draw
+      // order. Moving water stays underneath the deck, even between planks.
+      let first=0;
+      const still=!p.moving && !p.quiet && view && foreground;
+      if (still) {
+        const live=seen.findIndex(o=>o.image===spirit || o.image===skiff);
+        first=live<0 ? seen.length : live;
+        const saved=view.bank;
+        if (!saved || saved.owner!==p || saved.x!==cx || saved.z!==cz || saved.count!==first) {
+          shade.ready=false;
+          foreground.clearRect(0,0,W,H);
+          terrain(foreground);
+          for(let i=0;i<first;i++){
+            const o=seen[i];
+            foreground.drawImage(o.image,o.x-o.size*.5,o.foot-o.h,o.size,o.h);
+          }
+          view.bank={owner:p,x:cx,z:cz,count:first};
+        }
+        ctx.drawImage(foreground.canvas,0,0);
+      } else {
+        if (view) view.bank=null;
+        terrain(ctx);
+      }
+      for(let i=first;i<seen.length;i++) {
+        const o=seen[i];
         if(o.image===skiff) {
           p.skiff={x:o.x, y:o.foot-o.h*.5, r:o.size*.48};
           for (let j=0;j<8;j++) {
@@ -4552,15 +4603,18 @@
           ctx.lineWidth=2; ctx.strokeStyle="rgba(255,235,164,"+ (.82-wave.age*.5) +")"; ctx.stroke();
         }
       }
-      if (shade === undefined || (shade && (shade.canvas.width!==W || shade.canvas.height!==H))) {
-        shade=layer(true);
-        if (shade) {
-          const edge = shade.createRadialGradient(W*.5,H*.44,H*.1,W*.5,H*.5,Math.hypot(W,H)*.55);
-          edge.addColorStop(0,"transparent"); edge.addColorStop(1,"#050a1b82");
-          shade.fillStyle=edge; shade.fillRect(0,0,W,H);
+      // In motion keep the original, pre-rendered vignette in the same
+      // buffer. The one-frame reading mode does not need a cached bank.
+      if (!still && foreground) {
+        if (!shade.ready) {
+          foreground.clearRect(0,0,W,H);
+          foreground.fillStyle=shade.edge;foreground.fillRect(0,0,W,H);
+          shade.ready=true;
         }
+        ctx.drawImage(foreground.canvas,0,0);
+      } else {
+        ctx.fillStyle=shade.edge;ctx.fillRect(0,0,W,H);
       }
-      if (shade) ctx.drawImage(shade.canvas,0,0);
     };
   }
 
@@ -4578,7 +4632,7 @@
     const quiet = REDUCED || Preferences.readingComfort;
     const hint = window.matchMedia("(pointer: coarse)").matches ?
       "左の円で歩く　景色をなぞって見回す" : "矢印かWASDで歩く　ドラッグで見回す";
-    const p = {x:0, z:home, yaw:0, tilt:0, peek:false,stones,tune,inlays:[]};
+    const p = {x:0, z:home, yaw:0, tilt:0, peek:false,quiet,stones,tune,inlays:[]};
     if (origin === "528-water_edge") Object.assign(p, { x:2.15, z:-1.35, yaw:-.09, tilt:-.12 });
     if (origin === "528-island_bridge") Object.assign(p, { x:-.2, z:-2.75, yaw:-.1 });
     if (origin === "528-far_shore") Object.assign(p, { z:end, yaw:Math.PI });
@@ -4587,11 +4641,18 @@
     const whale=$("pond-whale"), song=state.whale;
     const ripples=$("pond-ripples"), echo=!song && state.ripples;
     p.carried=(song||echo)?.stones.filter(s=>s.guided).map(s=>s.tree) || [];
+    // Island planting can still change the song until the first pickup.
+    // During a return visit only offer marks left in the original melody.
+    const seeking=song ? null : echo ? (outing && echo.remaining) : stones;
+    const koiLines=GardenPath.fish.map((_,i)=>Inlet.koiLine(i,seeking,p.carried.includes(i)));
+    const echoLine=echo && (echo.stones.length===1 && echo.stones[0].guided ?
+      koiLines[echo.stones[0].tree] :
+      tr("水底から　{notes}",{notes:echo.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ")}));
     let sung=false,echoVisible=false,touchedFish=false;
     const chimes = $("stroll-chimes");
     const bells = chimes ? Array.from(chimes.children) : [];
     const pool = $("stroll"), fishButtons = school ? Array.from(school.children) : [];
-    let width=0, height=0, lastSelection, berth, strike;
+    let width=0, height=0, lastSelection, berth, strike, dirty=true;
     let frame=0, last=0, time=drawing?.time ?? 0, until=0, wave, stop, drag, stick, dx=0, dz=0, active=true;
     const keys = new Set(), release = [];
     function listen(node, name, fn) {
@@ -4678,16 +4739,12 @@
       if (note) {
         if (help.textContent!==note) help.textContent=note;
       } else if(p.peek && echo && sung) {
-        const notes=echo.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ");
-        const phrase=tr("水底から　{notes}",{notes});
-        if(help.textContent!==phrase)help.textContent=phrase;
+        if(help.textContent!==echoLine)help.textContent=echoLine;
       } else if(p.peek && song && sung) {
         const phrase=song.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ");
         if(help.textContent!==phrase)help.textContent=phrase;
       } else if (p.peek && fish && (!song || touchedFish)) {
-        const caption = p.carried.includes(tide.koi) ?
-          tr("{fish}の背に、{note}の印。",{fish:tr(fish.name),note:tr(Inlet.names[tide.koi])}) :
-          tr(fish.name) + "　·　" + fish.hz + " Hz";
+        const caption=koiLines[tide.koi];
         if (help.textContent!==caption) help.textContent=caption;
       } else write(help, p.peek && song ? "鯨に触れると、あの三音が返る" :
         p.peek ? "鯉に触れると、一匹ずつ違う音" :
@@ -4725,12 +4782,19 @@
     }
     function wake() {
       if (!active || document.hidden) return;
+      dirty=true;
       until = performance.now() + (quiet ? 0 : 2200);
       if (!frame) { last=performance.now(); frame=requestAnimationFrame(tick); }
     }
     function tick(now) {
       frame=0;
       if (!active || document.hidden) return;
+      // Let still water animate at up to 30 fps. Input, resizing and walking
+      // go straight through, and the clock only advances on a painted frame.
+      if (!dirty && !quiet && !p.moving && now<until && now-last<32) {
+        frame=requestAnimationFrame(tick);return;
+      }
+      dirty=false;
       // Catch up after a late frame without advancing across a hidden tab.
       // A short step keeps turning and bank collisions stable during a hitch.
       const dt=clamp((now-last)*.001,0,p.peek ? .09 : .24);
@@ -4824,8 +4888,7 @@
     }
     fishButtons.forEach((button,i)=>{
       const fish=GardenPath.fish[i];
-      const cargo=p.carried.includes(i) ? "　"+tr(Inlet.names[i]) : "";
-      button.setAttribute("aria-label",tr(fish.name)+"　"+fish.hz+" Hz"+cargo);
+      button.setAttribute("aria-label",koiLines[i]+"　"+fish.hz+" Hz");
       listen(button,"click",()=>{
         if (!p.peek) return;
         const k=GardenPath.koi(i,time);
@@ -4952,6 +5015,13 @@
       if(!GardenPath.fish[tree] || found.some(i=>tones[i].tree===tree))return -1;
       return tones.findIndex(s=>s.tree===tree);
     }
+    function koiLine(i,stones,carried) {
+      const fish=tr(GardenPath.fish[i].name),note=tr(names[i]);
+      if(carried)return tr("{fish}の背に、{note}の印。",{fish,note});
+      if(stones && koiGuide({koi:i},stones,[])>=0)
+        return tr("{fish}が、{note}の音を探している。",{fish,note});
+      return tr("{fish}が、舟まで光の糸を引く。",{fish});
+    }
     function grow(tide, gift) {
       const levels = [0, 0, 0];
       if (gift) return gift.levels;
@@ -5021,7 +5091,7 @@
     function lilies(cycle) {
       return [4,3,5,2,7,1,6,0,8].slice(0,Math.max(0,cycle|0));
     }
-    return { empty, leader, koiGuide, grow, land, harvest, round, bridge, phrase, names, glyphs, symbol, colors, lilies };
+    return { empty, leader, koiGuide, koiLine, grow, land, harvest, round, bridge, phrase, names, glyphs, symbol, colors, lilies };
   })();
 
   // The tide pool is drawn only while visiting. Cache the coast and each rooted
@@ -6091,9 +6161,7 @@
       const reminders = [];
       if (home && state.garden) reminders.push(tr(state.garden.homecoming));
       const carried=reunion && reunion.stones.find(s=>s.guided);
-      if (carried) reminders.push(tr("{fish}の背に、{note}の印。",{
-        fish:tr(GardenPath.fish[carried.tree].name),note:tr(Inlet.names[carried.tree])
-      }));
+      if (carried) reminders.push(Inlet.koiLine(carried.tree,null,true));
       if (reunion) reminders.push(tr(state.whale ? "528の池で、鯨が三つの音を覚えている。" :
         state.ripples.stones.length===1 ? "地下で拾った一音が、池にひとつ、輪を描く。" : "池に、ふたつの輪。地下で音を拾った順に。"));
       if (gift && (departure || home || atWater())) reminders.push(tr(gift.line));
@@ -6484,7 +6552,20 @@
       for (let i=0;i<steps;i++) p=floor(map,point(p.x+dx/steps,p.y+dy/steps));
       return p;
     }
-    return { places, memoryNames, plan, point, length, along, floor, route, move };
+    function baseUnit(w,h,count) {
+      return Math.min(h*.078,w/([0,11.5,11.5,14.35,17.25,20.6][count]||21),Math.max(w/21,h*.068),106);
+    }
+    // Keep the far doorway and the traveller in the same shot at a side well.
+    // The centre view is unchanged. Only pull back as the span outgrows it.
+    function camera(width, base, edge, margin, x) {
+      const reach=Math.abs(x), span=reach+edge;
+      // Allow for the two stone landings, and for labels that don't scale.
+      const unit=Math.min(base,(width-8)/(span+3.7),(width-margin-28)/(span+.45));
+      const rail=Math.max(0,width/2-edge*unit-Math.max(margin,1.96*unit+3));
+      const follow=.38+.5*clamp01((20-width/base)/10);
+      return {unit,x:width/2-Math.sign(x)*Math.min(rail,reach*unit*follow)};
+    }
+    return { places, memoryNames, plan, point, length, along, floor, route, move, baseUnit, camera };
   })();
   // The lake and the garden share one animal. Keep the same silhouette, fin
   // strokes and constellation marks when the traveller sees it in the pond.
@@ -6664,7 +6745,9 @@
     const pi=Math.PI, tau=2*pi, {cos,sin}=Math;
     const layer=()=>document.createElement("canvas");
     const far=layer(), stone=layer();
-    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,gatePan,toneBounds,centreY;
+    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,toneBounds,centreY;
+    const outer=Math.abs(map.gates[0].x);
+    let baseUnit,baseRise,gateMargin;
     let c, random;
     const rnd=n=>random()*n;
     const {use,by,finish,oval,shape,stroke,fade,halo,glint,arch,starWhale}=lakeBrush(ctx);
@@ -7558,7 +7641,7 @@
     function resize() {
       w=canvas.clientWidth;h=canvas.clientHeight;
       if(w<1||h<1)return;
-      unit=Math.min(h*.078,w/([0,11.5,11.5,14.35,17.25,20.6][doors.length]||21),Math.max(w/21,h*.068),106);
+      unit=Hollow.baseUnit(w,h,doors.length);
       rise=Math.min(h*.0305,unit*(doors.length>2 ? 1.02:.85));
       // Reserve two lines of story and the hint, even when the current
       // sentence is short. Only adjust projection on resize, never mid-step.
@@ -7572,7 +7655,10 @@
       centreY=horizon+map.spawn.y*rise;
       // Fit names on two lines before falling back to a number. One long
       // fragment must not hide the other memories, especially in English.
-      const cap=doors.length<2 ? w-16 : Math.floor(unit*Math.abs(map.gates[0].x-map.gates[1].x)-4);
+      baseUnit=unit;baseRise=rise;
+      const wide=Hollow.camera(w,unit,outer,0,Math.abs(map.wells[1].x)+1.92);
+      const cap=doors.length<2 ? w-16 : Math.floor(Math.min(w-2*outer*unit-12,
+        wide.unit*Math.abs(map.gates[0].x-map.gates[1].x)-4));
       for(const d of doors) {
         const el=d.label;
         el.hidden=false;
@@ -7587,9 +7673,7 @@
         d.label.setAttribute("data-short","");
       });
       for(const d of doors)d.half=d.label.offsetWidth*.5+6;
-      // Leave all alternatives within reach at the doorsteps. The wider paths
-      // to the wells still follow the traveller all the way to the screen edge.
-      gatePan=Math.max(0,w*.5-Math.max(...doors.map((d,i)=>Math.abs(map.gates[i].x)*unit+d.half)));
+      gateMargin=Math.max(doors[0].half,doors[doors.length-1].half);
       toneBounds=document.getElementById("hollow-tones")?.getBoundingClientRect();
       padX=unit*1.6;
       ratio=Math.min(window.devicePixelRatio||1,2,2050/Math.max(w,h));
@@ -7680,18 +7764,17 @@
       c=use(ctx);
       c.setTransform(ratio,0,0,ratio,0,0);
       c.lineJoin="round";c.lineCap="round";c.globalAlpha=1;
-      const follow=clamp01((20-w/unit)/10);
-      const drift=unit*p.x*(.38+follow*.5);
-      const free=clamp01((p.y+3.8)/3.6);
-      const rail=Math.max(-gatePan,Math.min(gatePan,drift));
-      camX=w/2-rail-(drift-rail)*free;
+      const frame=Hollow.camera(w,baseUnit,outer,gateMargin,p.x);
+      const zoom=frame.unit/baseUnit;
+      unit=frame.unit;rise=baseRise*zoom;
+      camX=frame.x;
       camY=centreY+(map.spawn.y-p.y)*rise*.53;
-      const shift=-p.x*unit*.119;
+      const shift=-p.x*baseUnit*.119;
       c.drawImage(far,-padX+shift,0,w+2*padX,h);
       wake(t);
       if(hunt.found.length===3) whale(t,pulse,shift*.46);
       guideKoi(p,hunt,t);
-      c.drawImage(stone,camX-ox,camY-oy,ox*2,oy+rise*9);
+      c.drawImage(stone,camX-ox*zoom,camY-oy*zoom,ox*2*zoom,oy*zoom+rise*9);
       // These dots trace the real path, including any bends around water.
       let start=p;
       for(const stop of path) {
@@ -7931,7 +8014,9 @@
       tune();
       if(hunt.found.length===3)callWhale(true);
       else {
-        state.ripples={hz:hunt.hz,stones:hunt.found.map(k=>hunt.tones[k])};
+        const stones=hunt.found.map(k=>hunt.tones[k]);
+        const remaining=hunt.tones.filter(s=>!stones.some(n=>n.tree===s.tree));
+        state.ripples={hz:hunt.hz,stones,remaining};
         play([i]);
         const wish=hunt.found.length===1 ? tr(Passage?.canVisit() ? "「道案内」から池の波紋を見に行ける" : "三音で鯨が歌います。集めずに進んでも大丈夫です。") :
           tr("あと{n}音で鯨が目を覚ます",{n:3-hunt.found.length});
@@ -8778,7 +8863,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e83", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e84", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -8797,7 +8882,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e83", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e84", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -8908,7 +8993,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e83", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e84", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

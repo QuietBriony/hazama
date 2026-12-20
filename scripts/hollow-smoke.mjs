@@ -49,6 +49,26 @@ function inspect(map) {
   assert.equal(map.wells.length, 3);
   forms.add(map.form);
   styles.add(map.style);
+  // At either side well, a walker must still see the other choice. Test
+  // intermediary steps too, including the outer rim reached with the stick.
+  const count=map.gates.length,outer=Math.abs(map.gates[0].x);
+  for(const [width,height] of [[320,568],[390,844],[568,320],[1280,800]]) {
+    const base=world.baseUnit(width,height,count);
+    const margin=Math.min(54,width/2-outer*base);
+    const opening=world.camera(width,base,outer,margin,0);
+    assert.equal(opening.unit,base);
+    assert.equal(opening.x,width/2);
+    for(const x of [-10.28,-8.55,-6,-3,0,3,6,8.55,10.28]){
+      const frame=world.camera(width,base,outer,margin,x);
+      const player=frame.x+x*frame.unit;
+      assert.ok(player>=20 && player<=width-20, map.id+" lost the traveller");
+      for(const g of map.gates) {
+        const px=frame.x+g.x*frame.unit;
+        assert.ok(px>=margin-.01 && px<=width-margin+.01,map.id+" lost a gate");
+      }
+      if(count>1)assert.ok(frame.unit*(map.gates[1].x-map.gates[0].x)>=44,"overlapping tap targets");
+    }
+  }
   // Standing on the landing, a gate or a neighbouring tone must never
   // collect a note. The entrance to a memory must not commit a choice.
   for (const p of [map.spawn,...map.gates]) {
@@ -172,7 +192,9 @@ for (const order of [[0],[1],[2],[2,0],[0,2],[1,2],[2,1],[1,0],[0,1],[2,0,1]]) {
   assert.equal(!!state.whale,full);
   assert.equal(!!state.ripples,!full);
   assert.deepEqual(Array.from((state.whale||state.ripples).stones,s=>s.i),order);
+  if(!full)assert.deepEqual(Array.from(state.ripples.remaining,s=>s.i),[0,1,2].filter(i=>!order.includes(i)));
 }
+assert.deepEqual(Array.from(visitNotes([0],[2,2,1]).ripples.remaining,s=>s.tree),[1]);
 assert.deepEqual(Array.from(visitNotes([1,0],[2,2,1]).ripples.stones,s=>s.tree),[2,2]);
 // A carried mark must follow the selected note through ripples and the whale,
 // without marking another occurrence or editing the original island stones.
