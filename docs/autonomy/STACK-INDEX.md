@@ -21,7 +21,11 @@ Hazama を触る agent が最初に読む構造マップ。
 
 ## Current Loop（没入版）
 
-E81「石橋の一歩目と水の返事」。`Passage` は表紙からすぐ州浜を開き、地下へ入る手前で引き返すと元の池か入江を復元する。`DepthWalk` は本文と同じ `recognitionAfter` で門の変化を予告する。地下の一音、二音は `state.ripples`、三音だけが `state.whale`。いずれもその旅の間だけ。`#listen` の [水の返事](../playtest/gardens-e72.md#水の返事) は本編と同じ `Audio.lakeTone` で鳴らす。試聴専用の回路から `Audio.sampleGaps` が応答の遅れを求める。プレイ中の水の応答間隔は変えない。
+E82「水鏡の往復」。`DepthWalk.visitPond` で地図と地下の描画を終え、`Passage` に庭を預ける。戻るときは元の部屋と選択肢で歩行を再開する。本文の進行、記憶の判定、戻り道、保存を通らない。三音は最初に拾うまで庭に合わせ、その後は拾ったときの音を保つ。[庭と地下の確認手順](../playtest/gardens-e72.md#水鏡の往復)
+
+[水の返事](../playtest/gardens-e72.md#水の返事) の A/B は `Audio.sampleGaps` で同じ試聴を再現する。選んで地下に入ったとき、または「道案内」で選んだときに限り、最初に拾った印を単独で鳴らすと低い返事が付く。「ゆらぎ」は `Audio.waterOffset` が既存の回路を読み、固定の一拍から前後80ミリ秒以内で返事を動かす。ナギの声、二音目以降、鯨、庭の旋律は元のまま。選択はその旅で終わり、通常の降下では従来どおり。
+
+E81「石橋の一歩目と水の返事」。`Passage` は表紙からすぐ州浜を開き、地下へ入る手前で引き返すと元の池か入江を復元する。`DepthWalk` は本文と同じ `recognitionAfter` で門の変化を予告する。地下の一音、二音は `state.ripples`、三音だけが `state.whale`。いずれもその旅の間だけ。
 
 E80「水の都」では `Hollow.plan` が72室の足場と門、音、記憶の位置を決める。`paintHollow` と `chartHollow` は同じ地形を描き、`DepthWalk` は本文側で解放されたボタンだけを確定する。門の前で止まるまでは進行しない。本文を開いている間は描画を止め、同じ場面なら位置を引き継ぐ。記憶は `ECHO_BANK` のうち触れたものだけ。三音は `Inlet.bridge` と `Inlet.phrase` を使い、地下では1オクターブ下、帰りの池では拾った順で鳴らす。`state.whale` は次の降下までで保存しない。地形と案内は `node scripts/hollow-smoke.mjs`、実画面の往復は [水の都](../playtest/gardens-e72.md#水の都) を参照。
 

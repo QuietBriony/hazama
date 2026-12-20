@@ -143,7 +143,7 @@ const collectRoute=vm.runInNewContext([
    }
    return state;
   }`
-].join("\n"),{Hollow:world,Math});
+].join("\n"),{Hollow:world,Math,Passage:{canVisit:()=>true}});
 const visitNotes=(indices,trees=[0,1,2])=>collectRoute(start,
   [...indices.map(i=>["well",i]),["gate",1]],trees.map((tree,i)=>({tree,i})));
 assert.deepEqual(Object.keys(visitNotes([])),[],"going straight to a gate is a valid silent trip");
@@ -156,6 +156,59 @@ for (const order of [[0],[1],[2],[2,0],[0,2],[1,2],[2,1],[1,0],[0,1],[2,0,1]]) {
   assert.deepEqual(Array.from((state.whale||state.ripples).stones,s=>s.i),order);
 }
 assert.deepEqual(Array.from(visitNotes([1,0],[2,2,1]).ripples.stones,s=>s.tree),[2,2]);
+
+// Exercise the actual event list, including a first pickup away from slot 0.
+// Trying a different reply must never rewrite a stone or the whale's phrase.
+{
+  const phrase=vm.runInNewContext(extract(/    function phrase\(stones\) \{[\s\S]*?\n    \}/)+"\nphrase");
+  const trial=extract(/    function play\(sequence, preview=false\) \{[\s\S]*?\n    \}/);
+  const hunt={found:[2],hz:528,tones:[]};
+  let allowed=true;
+  const play=vm.runInNewContext(trial+"\nplay",{
+    hunt, Inlet:{phrase}, clock:3, still:()=>false, canTry:()=>allowed, wake(){},
+    Audio:{waterOffset:()=>-.08, soundLake:hz=>hz===528}
+  });
+  for(const answer of ["","water","reply"]){
+    hunt.tones=[0,1,2].map(tree=>Object.freeze({tree,answer}));
+    const original=indices=>phrase(indices.map(i=>hunt.tones[i]));
+    for(const mode of ["","fixed","fly"]) {
+      hunt.trial=mode;
+      const notes=play([2]);
+      if(!mode || answer==="reply")assert.deepEqual(notes,original([2]));
+      else {
+        assert.equal(notes[1].voice,"water");
+        assert.equal(Math.round(notes[1].at*1000),mode==="fly"?480:560);
+        assert.equal(hunt.ring.well,2);
+      }
+      assert.deepEqual(play([2],true),notes);
+      assert.equal(hunt.ring,null);
+      assert.deepEqual(play([0]),original([0]));
+      assert.deepEqual(play([2,0,1]),original([2,0,1]));
+      allowed=false;
+      assert.deepEqual(play([2]),original([2]));
+      allowed=true;
+    }
+  }
+  assert.deepEqual(hunt.found,[2]);
+}
+// Rejoin the same memory question, without re-rolling notes already collected.
+for(const found of [[],[2],[2,0],[2,0,1]]) {
+  const original=[0,1,2], fresh=[2,1,0];
+  const room={id:"Z",step:38,echo:true}, state={id:"Z",steps:38,garden:{hz:285}};
+  const hunt={tones:original,found,hz:528,trial:"fly"}, calls=[];
+  const visit=vm.runInNewContext(extract(/    function visitPond\(\) \{[\s\S]*?\n    \}/)+"\nvisitPond",{
+    hunt,room,state,committed:false,guide:{open:true},
+    Passage:{canVisit:()=>true, open(edge,resume){ assert.equal(edge,null);calls.push("pond");resume(); }},
+    releaseView(){calls.push("release");}, baseTones:()=>fresh,
+    begin(){calls.push("begin");}, arrive(){calls.push("arrive");}
+  });
+  visit();
+  assert.deepEqual(calls,["release","pond","begin","arrive"]);
+  assert.equal(hunt.tones,found.length?original:fresh);
+  assert.equal(hunt.hz,found.length?528:285);
+  assert.equal(hunt.trial,"fly");
+  assert.deepEqual(room,{id:"Z",step:38,echo:true});
+}
 const blocked=move(start,start.spawn,0,9);
 assert.ok(blocked.y < start.spawn.y+start.spawn.r && blocked.y > start.spawn.y);
 console.log("hollow smoke PASS ("+Object.keys(nodes).length+" rooms, "+styles.size+" palettes, "+

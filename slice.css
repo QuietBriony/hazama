@@ -1547,6 +1547,18 @@ html:lang(en) .hz-attune { text-orientation: mixed; }
 #listening #listen-values { margin: 10px auto 15px; color: #b0e2dc; text-align: center; font-variant-numeric: tabular-nums; }
 #listen-reveal, #listen-settings { width: 100%; }
 #listening #listen-reveal:enabled { color: #18222b; background: #f8dfa9; border-color: #fff1cb; }
+#listen-walk > div { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:.5rem 0 .9rem; }
+#listening #listen-walk button {
+  padding:.52em .3em; border-radius:10px; color:#fff1ce;
+  border-color:#e9ce937d; background:#392f22a8; letter-spacing:.015em; font-size:.86rem;
+}
+#listening #listen-walk button:enabled:hover { background:#4b3a27; border-color:#ffe7b3; }
+#listening:has(#listen-walk:not([hidden])) #listen-reveal { background:transparent; color:#bed5de; border-color:#95becc61; }
+#listening:has(#listen-walk:not([hidden])) #listen-prompt { display:none; }
+@media (max-width:360px) {
+  #listening #listen-walk button { font-size:.8rem; }
+  #listen-walk > div { gap:6px; }
+}
 html:lang(en) #listening h2 { letter-spacing: .02em; }
 @media (prefers-reduced-motion:no-preference) {
   #listening[data-playing] .listen-ring {
@@ -1554,10 +1566,12 @@ html:lang(en) #listening h2 { letter-spacing: .02em; }
   }
   @keyframes listen-wave { from { transform:scale(.25); opacity:1; } to { transform:scale(4.9); opacity:0; } }
 }
+@media (max-height:700px) {
+  #listening:has(#listen-answer:not([hidden])) .listen-scene { display:none; }
+}
 @media (max-height:625px) {
   #listening { padding-block: 6px 14px; }
   .listen-scene { height: 72px; }
-  #listening:has(#listen-answer:not([hidden])) :is(.listen-scene,#listen-prompt) { display:none; }
   #listening .listen-pair button { min-height: 80px; }
 }
 @media (max-height:460px) and (min-width:500px) {
@@ -1568,9 +1582,14 @@ html:lang(en) #listening h2 { letter-spacing: .02em; }
   #listening h2 { grid-area: 3/1; margin: 0; font-size: 1.23rem; }
   #listen-prompt { grid-area: 4/1; }
   #listening .listen-pair { grid-area: 2/2; width: 100%; margin-block: 0; }
-  #listening:has(#listen-answer:not([hidden])) h2 { grid-area: 2/1; }
-  #listening:has(#listen-answer:not([hidden])) #listen-answer { grid-area: 3/1/5/2; }
+  #listening:has(#listen-answer:not([hidden])) header { grid-row:1; }
+  #listening:has(#listen-answer:not([hidden])) header span { visibility:hidden; }
+  #listening:has(#listen-answer:not([hidden])) h2 {
+    grid-area:1/1; justify-self:start; margin-inline:0; position:relative;
+  }
+  #listening:has(#listen-answer:not([hidden])) #listen-answer { grid-area:2/1/5/2; }
   #listening:has(#listen-answer:not([hidden])) #listen-values { margin-block:4px; }
+  #listen-walk > div { margin-bottom:0; }
   #listening #listen-note { grid-area: 3/2; margin: 0; }
   #listening #listen-reveal, #listening #listen-settings { grid-area: 4/2; }
   #listening p { line-height: 1.5; font-size: .87rem; }
@@ -2175,3 +2194,33 @@ html:lang(en) #hollow-chapter { letter-spacing:0; }
   cursor:crosshair; touch-action:pan-y; box-shadow:inset 0 0 0 1px #63848c47;
 }
 #soundings #soundings-help { margin:.64rem 0 1.1rem; font-size:.81rem; text-wrap:pretty; }
+/* A glimpse of the garden on the map. Keep the doors and their costs visible. */
+#soundings #soundings-pond {
+  display:grid; align-content:center; justify-content:stretch; position:relative; width:100%; border-radius:10px;
+  min-height:74px; margin:12px 0 0; padding:10px 16% 10px 14px; gap:3px;
+  text-align:left; white-space:normal; text-wrap:balance; line-height:1.45; color:#ffebbd;
+  background:linear-gradient(90deg,#071827f7 2%,#081722db 48%,#0b20298c 76%,#0b202919),
+             url("assets/gardens/528-island_bridge.webp") center 6%/cover;
+  border-color:#efd79b61;
+}
+#soundings #soundings-pond[hidden] { display:none; }
+#soundings #soundings-pond:hover { border-color:var(--lamp); }
+#soundings-pond::after {
+  content:""; position:absolute; height:9px; width:9px; right:20px; top:calc(50% - 5px);
+  border:solid #ffefc9; border-width:2px 2px 0 0; transform:rotate(45deg); filter:drop-shadow(0 1px 3px #07111d);
+}
+#soundings-shore { font-size:calc(.98rem * var(--reading-scale)); font-weight:600; text-shadow:0 1px 4px #031421; }
+#soundings-pond span + span { color:#e4f5f4; font:calc(.78rem * var(--reading-scale))/1.45 system-ui,sans-serif; text-shadow:0 1px 3px #010911; }
+#soundings-water { margin:.45rem 0 1rem; border-block:1px solid #97d1dc38; }
+#soundings-water summary { font:calc(.88rem * var(--reading-scale))/1.4 system-ui,sans-serif; cursor:pointer; color:#b1e2da; padding:12px 2px; min-height:44px; box-sizing:border-box; }
+#soundings-water summary:focus-visible { outline:2px solid var(--lamp); }
+#soundings-water div { display:flex; gap:6px; }
+#soundings #soundings-water p { font-size:calc(.81rem * var(--reading-scale)); margin-top:.3rem; }
+#soundings #water-status { color:#b4e6de; font-variant-numeric:tabular-nums; margin:.6rem 0; }
+#soundings-water button { flex:1; border-radius:9px; padding-inline:5px; font-size:.86rem; }
+#soundings-water button[aria-pressed="true"] { background:#b6f0e4; color:#072031; border-color:#b6f0e4; }
+#passage[data-outing="yes"] #stroll:is([data-view="pond"],[data-view="chosen"]) #stroll-water {
+  background:#ffe1a6; color:#192032; text-shadow:none; border-color:#fff1d2;
+}
+#passage[data-outing="yes"] #path-close,
+#passage[data-outing="yes"] #stroll:not([data-view="pond"],[data-view="chosen"]) #stroll-exit { color:#ffdf9f; border-color:#efcf936e; }

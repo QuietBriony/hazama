@@ -2527,9 +2527,10 @@
       {"hz":852,"gain":0.0408,"decayMs":1850},
       {"hz":963,"gain":0.0372,"decayMs":2350}
     ];
-    function setGarden(active) {
+    function setGarden(active, resumeWalk = false) {
       inGarden = active;
       if (!active) clearTransients("forest", true);
+      if (resumeWalk) clearTransients("garden", true);
       if (active) clearTransients(null, true);
       apply(false);
       schedulePulse();
@@ -2615,12 +2616,11 @@
       }
       return true;
     }
-    // Three independent hearings of ONE drop. Sample a private copy of the
-    // circuit at 0.8, 2.6 and 4.4 s of the same descent. No game clock, drone,
-    // score or change to the real circuit. Centre the timing on the original
-    // reply so listeners compare the variation, not a systematically faster beat.
-    function sampleGaps() {
-      if (!circuitEnabled) return [0,0,0];
+    // The listening pair is reproducible. Only an explicit one-note trial in
+    // the city reads the running circuit. Neither path advances the game clock.
+    let reference;
+    function waterReference() {
+      if (reference) return reference;
       const trial=createFlyCircuit(528);
       trial.excite("enter");
       const frames=[8,18,18].map(ticks=>{
@@ -2628,7 +2628,18 @@
         return trial.frame.spacing;
       });
       const mean=frames.reduce((sum,v)=>sum+v,0)/frames.length;
-      return frames.map(v=>Math.max(-80,Math.min(80,Math.round((v-mean)*420))));
+      const shift=v=>Math.max(-80,Math.min(80,Math.round((v-mean)*420)));
+      reference={frames,shift};
+      return reference;
+    }
+    function sampleGaps() {
+      if (!circuitEnabled) return [0,0,0];
+      const {frames,shift}=waterReference();
+      return frames.map(shift);
+    }
+    function waterOffset() {
+      if(!on || inGarden || !playing || !volume || document.hidden || !circuitEnabled || !circuit.frame.tick)return 0;
+      return waterReference().shift(circuit.frame.spacing)/1000;
     }
     function stopSample() {
       if (on || !ctx) return;
@@ -2821,7 +2832,7 @@
       } catch (e) {}
     }
     return {
-      soundLake, stopLake: () => clearTransients("lake", true),
+      soundLake, waterOffset, stopLake: () => clearTransients("lake", true),
       sampleGaps, playSample, stopSample,
       setGarden, chime, forestSong, stopForest: () => clearTransients("forest", true),
       start, toggle, setVolume, setCircuitEnabled, pulseOnce: (a) => beat(a), respond, glitchHit, setAxis, breath, suspendForVisibility, dispose,
@@ -4503,7 +4514,7 @@
     };
   }
 
-  function stroll528(origin, finish, ring, tide, gift, resume, drawing) {
+  function stroll528(origin, finish, ring, tide, gift, resume, drawing, outing = false) {
     const canvas = $("stroll-scene"), ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return null;
     // The three lamps can be rehung without repainting a single pine.
@@ -4513,6 +4524,7 @@
     const { guide, target, move, clamp, span, home, end, place } = GardenPath;
     const follow = $("stroll-follow"), water = $("stroll-water"), pad = $("stroll-pad");
     const label = $("stroll-place"), help = $("stroll-help");
+    const exit = $("stroll-exit"), pathLabel = exit.textContent;
     const quiet = REDUCED || Preferences.readingComfort;
     const hint = window.matchMedia("(pointer: coarse)").matches ?
       "左の円で歩く　景色をなぞって見回す" : "矢印かWASDで歩く　ドラッグで見回す";
@@ -4632,6 +4644,12 @@
       const view = p.peek ? (fish ? "chosen" : "pond") : pier && !stop ? "pier" :
         !stop && !bank && p.z>=0 ? "bridge" : "bank";
       if (pool.dataset.view!==view) pool.dataset.view=view;
+      // At the water the main action already leads back below. On the bridge
+      // keep an exit visible even while following Aida away from the pond.
+      if (outing) {
+        const caption=p.peek ? pathLabel : tr("地下に戻る");
+        if (exit.textContent!==caption) exit.textContent=caption;
+      }
       if (school && school.hidden!==!p.peek) school.hidden=!p.peek;
       if (whale && whale.hidden===!!(song && p.peek)) whale.hidden=!(song && p.peek);
       if (lastSelection!==tide.koi) {
@@ -4646,7 +4664,7 @@
         target(p)===home ? "州浜へ戻る" : p.z < 0 ? "Aidaと石橋へ" : "Aidaについていく");
       const hideWater = !!stop || (p.z<0 && !pier);
       if (water.hidden!==hideWater) water.hidden=hideWater;
-      write(water, p.peek ? "地下へ進む" : pier ? "潮待ちの入江へ" : bank ? "星の停まる駅へ" : "池をのぞく");
+      write(water, p.peek ? (outing ? "地下に戻る" : "地下へ進む") : pier ? "潮待ちの入江へ" : bank ? "星の停まる駅へ" : "池をのぞく");
       if (pad.hidden!==p.peek) pad.hidden=p.peek;
     }
     function wake() {
@@ -4767,6 +4785,7 @@
         {x:p.x,z:p.z,yaw:p.yaw,tilt:p.tilt,peek:p.peek}, {paint,time});
     }
     if (inletButton) listen(inletButton,"click",board);
+    listen(exit,"click",()=>finish(outing && !p.peek ? "dive" : undefined));
     listen(water,"click",()=>{
       if (water.hidden) return;
       if (GardenPath.atPier(p)) return board();
@@ -4778,7 +4797,7 @@
     listen(window,"keydown",e=>{
       if (e.key==="Escape") {
         e.preventDefault();
-        if (!e.repeat) finish();
+        if (!e.repeat) finish(outing ? "dive" : undefined);
         return;
       }
       if(p.peek || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -5410,7 +5429,7 @@
     for (const button of viewpoints.children) button.onclick = () => lookFrom(button);
     const fork = gardens.find(g => g.hz === 396);
     let edge, step, mode, selected, inspecting, currentHz, walkHz, guardUntil;
-    let stationOrigin;
+    let stationOrigin, outing, pickedGarden;
     const ride = $("path-ride"), grove = $("forest"), score = $("forest-score"), reflection = $("path-reflection");
     const keys = [$("tree-0"), $("tree-1"), $("tree-2")];
     const canBoard = [ride, grove, score, reflection, $("forest-sky"), $("forest-keys"), $("forest-notes"), $("forest-hint"), ...keys].every(Boolean);
@@ -5421,6 +5440,7 @@
     // Back at the waterline means the place we just left. Keep only the
     // viewpoint and coordinates, never a canvas or a second story history.
     function approachWater(from,previous,camera) {
+      if (outing) return leave();
       shore={from,previous:{...previous,drawing:null},camera,step,selected,inspecting,walkHz};
       selected=gardens.find(g=>g.hz===(from==="pond" ? 528 : 417));
       step=6;
@@ -5470,16 +5490,16 @@
       $("stroll-exit").textContent = tr(previous.mode === "walk" && step === 0 ? "竹林の物語" : "小径へ戻る");
       soundLabel();
       const ring = (hz, notes) => play(notes, !!notes, hz);
-      try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, ring, tide, gift, camera, previous.drawing); }
+      try { stopStroll = stroll528(previous.view.dataset.view, exitStroll, ring, tide, gift, camera, previous.drawing, !!outing); }
       catch (_) { stopStroll = null; }
       if (!stopStroll) {
-        exitStroll();
         wander.disabled = true;
+        exitStroll();
         title.focus({ preventScroll: true });
         play();
         return;
       }
-      play();
+      if (!outing || !camera?.peek) play();
     }
     if (canWalk) {
       wander.onclick = () => {
@@ -5488,7 +5508,6 @@
           enterStroll(origin(),pond ? {z:GardenPath.middle,peek:true} : null);
         }
       };
-      $("stroll-exit").onclick = () => exitStroll();
       strollSound.onclick = () => sound.click();
     }
     let forest, gift;
@@ -5584,6 +5603,7 @@
       train.textContent = tr(gift ? "森を再訪する" : "三拍を森へ届ける");
       bridge.hidden = !canWalk || wander.disabled || !tide.lights;
       dive.hidden = !full;
+      dive.textContent = tr(outing ? "地下に戻る" : "水の庭から沈む");
     }
     function land(i) {
       if (mode !== "inlet") return;
@@ -5966,9 +5986,9 @@
       frame.hidden = atlas;
       grid.hidden = !atlas;
       viewpoints.hidden = !visiting || scene.hz !== 528;
-      const reunion=home && canWalk && (state.whale || state.ripples);
+      const reunion=home && canWalk && !wander.disabled && (state.whale || state.ripples);
       if (canWalk) {
-        wander.hidden = !reunion && !(mode === "walk" && step === 0) && viewpoints.hidden;
+        wander.hidden = !!wander.disabled || (!reunion && !(mode === "walk" && step === 0) && viewpoints.hidden);
         wander.textContent=tr(!reunion ? "528の庭を歩く" : state.whale ? "鯨のいる池へ" : "波紋の池へ");
       }
       if (atlas) fillGrid();
@@ -5984,7 +6004,9 @@
         visiting ? "0" + (gardens.indexOf(scene) + 1) + "   /   " + scene.hz + " Hz" :
         tr(chapter) + "　·　" + tr(crossing ? selected.name : garden.name);
       title.textContent = tr(atlas ? "九つの庭" : visiting ? scene.name : scene.title);
-      let verse = tr(atlas ? "ひとつ選ぶと、その庭の音を水の下へ持っていける。" : scene.verse);
+      const composed = outing && (state.whale || state.ripples);
+      let verse = tr(!atlas ? scene.verse : composed ? "拾った音はそのまま。好きな庭の音を、帰り道に残せます。" :
+        "ひとつ選ぶと、その庭の音を水の下へ持っていける。");
       if (home && edge.attuned) verse = tr(state.waiting?.covered ?
         "灯を隠した手をひらく。" : "声を返した唇に、夜露がつく。") + "\n" + verse;
       $("path-verse").textContent = verse;
@@ -6002,14 +6024,17 @@
       }
       if (!viewpoints.hidden) lookFrom(view);
       const onFoot = crossing && Preferences.canWalk;
-      if (readDive) readDive.hidden = !onFoot;
-      go.textContent = tr(atlas ? "旅に戻る" : visiting ? "この音を連れていく" : onFoot ? "地下を歩く" : scene.action);
+      if (readDive) readDive.hidden = !onFoot || !!outing;
+      const toPath = outing ? "小径へ戻る" : "旅に戻る";
+      const keep = composed ? "帰り道に残す" : "この音を連れていく";
+      go.textContent = tr(atlas ? toPath : visiting ? keep : crossing && outing ? "地下に戻る" :
+        onFoot ? "地下を歩く" : scene.action);
       back.hidden = atlas || (!visiting && !home && step === 0);
       const reentry = tide.lights ? "灯を連れて沈む" : "もう一度沈む";
       const shoreLabel=!shore ? "岸に戻る" : shore.from==="pond" ? "池に戻る" : "入江に戻る";
       back.textContent = tr(visiting ? "九つの庭" : home ? reentry : crossing ? shoreLabel : "前の景色");
-      map.textContent = atlas ? tr("旅に戻る") : tr("九つの庭");
-      close.textContent = tr(edge ? "縁に戻る" : "表紙に戻る");
+      map.textContent = tr(atlas ? toPath : "九つの庭");
+      close.textContent = tr(outing ? "地下に戻る" : edge ? "縁に戻る" : "表紙に戻る");
       const position = mode !== "walk" || step >= 6 ? "" : "0" + (step + 1) + " / 06　";
       $("path-progress").textContent = position + "◇ " + tr(selected.name);
       present(ring && !atlas);
@@ -6019,12 +6044,22 @@
       if (beforeStroll) exitStroll();
       if (mode === "inlet") closeInlet();
       shore = inletOrigin = null;
-      const destination = edge;
+      const destination = edge, resume = outing;
+      outing = null;
       closeForest();
       dialog.close();
-      if (!destination && !dive) Audio.dispose();
-      Audio.setGarden(false);
+      if (!destination && !dive && !resume) Audio.dispose();
+      Audio.setGarden(false, !!resume);
       Music.label();
+      if (resume) {
+        // A visit cannot call enter/descendAgain. Carry only the garden, never
+        // restore a copy of story state over the player's current choice.
+        if (pickedGarden) state.garden = pickedGarden;
+        state.forest = gift;
+        if (state.inlet || gift || tide.seeds.length || tide.koi>=0) state.inlet=tide;
+        resume();
+        return;
+      }
       if (!dive) {
         // A touch in WebKit can open the dialog without focusing its trigger.
         const opener = destination ? destination.surface : $("gate-garden");
@@ -6049,6 +6084,7 @@
       if (mode === "visit") {
         shore = null;
         selected = inspecting;
+        if (outing) pickedGarden = selected;
         walkHz = selected.hz;
         show("walk", false);
         play();
@@ -6058,29 +6094,32 @@
       step = step > 6 ? 0 : step + 1;
       show("walk");
     }
-    function open(destination = null) {
+    function open(destination = null, returnToWalk = null) {
       if (dialog.open) return;
       edge = destination;
-      gift = edge ? state.forest : null;
-      const previous = edge && state.inlet;
-      tide = previous ? { ...previous, seeds:previous.seeds.slice() } : Inlet.empty();
-      selected = state.garden || fork;
+      outing = returnToWalk;
+      pickedGarden = null;
+      const returning = edge || outing;
+      gift = returning ? state.forest : null;
+      const previous = returning && state.inlet;
+      tide = previous ? { ...previous, seeds:previous.seeds.slice(), order:previous.order.slice() } : Inlet.empty();
+      selected = state.garden || (outing ? gardens.find(g=>g.hz===528) : fork);
       step = !edge ? 0 : edge.attuned ? 9 : state.waiting?.covered ? 7 : 8;
       Audio.setGarden(true);
+      dialog.dataset.outing = outing ? "yes" : "no";
+      close.textContent = tr(outing ? "地下に戻る" : edge ? "縁に戻る" : "表紙に戻る");
       dialog.showModal();
-      // Start on the playable bank. Keep the bamboo chapter as its way back,
-      // without first focusing or sounding the unseen chapter under the canvas.
       if (!edge && canWalk && !wander.disabled) {
         mode = "walk";
         walkHz = scenes[0].hz;
-        return enterStroll(origin());
+        return enterStroll(origin(),outing ? {z:GardenPath.middle,peek:true} : null);
       }
       show("walk");
     }
     close.onclick = () => leave();
     dialog.addEventListener("cancel", e => {
       e.preventDefault();
-      if (beforeStroll && e.cancelable) exitStroll();
+      if (beforeStroll && !outing && e.cancelable) exitStroll();
       else if (mode === "inlet" && e.cancelable) exitInlet();
       else if (mode==="walk" && step===6 && shore && e.cancelable) returnToShore();
       else leave();
@@ -6114,7 +6153,7 @@
       if (enable) play();
     };
     hear.onclick = play;
-    return { open, soundLabel };
+    return { open, soundLabel, canVisit: () => !dialog.open && canWalk && !wander.disabled };
   })();
 
   // E80　水底の回廊。ここでは風景と道だけを決める。行き先と代償は本編の選択から受け取る。
@@ -7484,6 +7523,18 @@
         oval(0,0,u*.38,u*.086,dark+"7b");
         oval(0,0,u*.47,u*.161,null,tone+"ba",1.17);
         halo(0,-height*u,u*(found ? .56:1.14),tone,found ? .38:.65);
+        // The low reply reaches the water after the drop, on the same clock
+        // as the sound. Render it in the existing frame, not on a timer.
+        if (hunt.ring?.well===i) {
+          const age=t-hunt.ring.at;
+          if(age>=0 && age<1.15) {
+            c.globalAlpha=.9*(1-age/1.15);
+            const radius=u*(.45+1.41*Math.sqrt(age));
+            oval(0,0,radius,radius*.35,null,tone,1.9);
+            oval(0,0,radius*.8,radius*.28,null,moon,1.05);
+            c.globalAlpha=1;
+          }
+        }
         for(let j=0;j<6;j++){
           const a=j*tau/6;
           oval(cos(a)*u*.221,sin(a)*u*.082-u*.16,u*.173,u*.081,j%2?water:mist,tone,.7,.62*cos(a));
@@ -7550,6 +7601,7 @@
         oval(x,y,1.17,1.12,tint);
       }
       c.globalAlpha=1;
+      let offscreen=false;
       doors.forEach((d,i)=>{
         const at=screen(map.gates[i]);
         const selected=i===near;
@@ -7566,8 +7618,10 @@
         const transform="translate3d("+x.toFixed(1)+"px,"+anchor.toFixed(1)+"px,0) translate(-50%,-50%)";
         if(d.transform!==transform)el.style.transform=d.transform=transform;
         const hidden=Math.abs(at.x-x)>Math.min(edge,unit*.76) || anchor<24 || anchor>h-27;
+        if(hidden)offscreen=true;
         if(el.hidden!==hidden)el.hidden=hidden;
       });
+      return offscreen;
     }
     function hit(x,y) {
       if(map.relic) {
@@ -7606,6 +7660,10 @@
     let raf=0,last=0,active=0,clock=0,call=-8,notice="",until=0,committed=false;
     let pointer=null,dx=0,dy=0,tap=null,framesDue=false;
     const still=()=>REDUCED || Preferences.readingComfort;
+    const pond=$("soundings-pond"), panel=$("soundings-water");
+    let firstReply="";
+    const canTry=()=>!still() && Audio.available && Audio.circuitEnabled && Audio.volume>0 && Audio.playing;
+    const baseTones=()=>Inlet.bridge(state.inlet||Inlet.empty(),state.forest).stones;
     const open=()=>dialog.open && !guide.open && !document.hidden;
     const label=(el,t)=>{ if(el.textContent!==t)el.textContent=t; };
     function sound() {
@@ -7615,6 +7673,8 @@
       b.textContent=tr(!available?"♪ 音なし":Audio.volume===0?"♪ 音量0":
         Music.needsResume()?"♪ 再開":Audio.playing?"♪ 音あり":"♪ 消音");
       b.setAttribute("aria-pressed",String(available && Audio.playing && Audio.volume>0));
+      if(hunt && !Audio.playing)hunt.ring=null;
+      if(guide.open)waterPanel();
     }
     function speak(text,duration=2.6) {
       notice=text;until=clock+duration;
@@ -7624,9 +7684,11 @@
       if(!room)return;
       const d=doors[near], walking=target!==null, echo=room.echo;
       const tag=walking && target.title;
-      const guidance=tr(room.id==="zero"?"門を押すと、手前まで歩いて止まる":"門へ歩くか、道案内から行き先を選ぶ");
+      const guidance=tr(room.offscreen ? "遠くの門へは「道案内」から。手前で止まる" :
+        room.id==="zero" ? "門を押すと、手前まで歩いて止まる" : "門へ歩くか、道案内から行き先を選ぶ");
       const memory=room.atRelic && tr(ECHO_BANK[room.id]);
-      const primary=walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || tr(room.cue);
+      const trying=!hunt.found.length && hunt.trial && canTry() && hunt.tones.some(s=>s.answer!=="reply") && room.id==="zero";
+      const primary=walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || (trying ? tr("足もとの印をひとつ押すと、水が応える。") : tr(room.cue));
       const secondary=walking?tr("歩くのをやめるには「止まる」") :
         d?.effect || d?.sub || (echo ?
           tr(d ? d.skip ? "答えずに進む。認識はそのまま。" : "旅の記憶と合えば、認識が育つ" :
@@ -7668,9 +7730,43 @@
         n.setAttribute("aria-label",count+"　"+toneTitle(i)+"　"+tr(filled?"鯨を呼ぶ":found?"もう一度鳴らす":"音を探しに行く"));
       }
     }
-    function play(sequence) {
-      const notes=sequence.map(i=>hunt.tones[i]);
-      Audio.soundLake(hunt.hz,Inlet.phrase(notes));
+    function play(sequence, preview=false) {
+      const stones=sequence.map(i=>hunt.tones[i]);
+      // A private trial may supply a low answer to a lone stone. Keep a
+      // voice earned in the forest, all later stones and the whale intact.
+      const well=sequence[0], first=hunt.found[0] ?? 0;
+      const single=sequence.length===1 && well===first;
+      const trial=single && stones[0].answer!=="reply" && canTry() && hunt.trial;
+      const notes=Inlet.phrase(trial ? [{...stones[0],answer:"water"}] : stones);
+      if(trial==="fly")notes[1].at+=Audio.waterOffset();
+      const heard=Audio.soundLake(hunt.hz,notes);
+      hunt.ring=heard && !preview && !still() && single && notes[1]?.voice==="water" ?
+        {well,at:clock+.02+notes[1].at} : null;
+      if(hunt.ring)wake();
+      return heard ? notes : null;
+    }
+    function waterPanel(message="") {
+      const first=hunt.found[0] ?? 0;
+      const available=canTry() && hunt.tones[first].answer!=="reply";
+      panel.hidden=!available;
+      if(!available)return;
+      const mode=hunt.trial;
+      const name=tr(mode==="fly" ? "ゆらぎ" : mode==="fixed" ? "固定" : "元の音");
+      label(panel.querySelector("summary"),tr("一音目の返事　·　{mode}",{mode:name}));
+      const names=["none","fixed","fly"];
+      for(const key of names) {
+        const b=$("water-"+key);
+        b.setAttribute("aria-pressed",String(key===(mode||"none")));
+        b.onclick=()=>{
+          if(!guide.open || !canTry())return;
+          hunt.trial=key==="none" ? "" : key;
+          const notes=play([first],true);
+          waterPanel(!notes ? tr("音を再開してから、もう一度お試しください。") :
+            hunt.trial ? tr("返事まで {ms} ms　·　この旅だけ",{ms:Math.round(notes[1].at*1000)}) :
+            tr("庭から届いた音に戻しました。"));
+        };
+      }
+      label($("water-status"),message || tr("押すと試しに鳴ります。音は拾いません。"));
     }
     function callWhale(first) {
       if(first) {
@@ -7688,7 +7784,7 @@
       else {
         state.ripples={hz:hunt.hz,stones:hunt.found.map(k=>hunt.tones[k])};
         play([i]);
-        const wish=hunt.found.length===1 ? tr("三音で鯨が歌う。今は先に進んでもいい。") :
+        const wish=hunt.found.length===1 ? tr(Passage?.canVisit() ? "「道案内」から池の波紋を見に行ける" : "三音で鯨が歌います。集めずに進んでも大丈夫です。") :
           tr("あと{n}音で鯨が目を覚ます",{n:3-hunt.found.length});
         speak(toneTitle(i)+"　·　"+wish,4);
       }
@@ -7750,10 +7846,32 @@
         skip:button.classList.contains("echo-skip"),languageNote:button.querySelector(".hz-language-tag")?.textContent,
         lang:lead.lang,subLang:sub?.lang};
     }
+    function visitPond() {
+      if(!guide.open || committed || !Passage?.canVisit())return;
+      const paused=hunt;
+      // Keep the exact step, position, memory question and note order. Give
+      // back both drawing surfaces before the garden allocates its own.
+      releaseView();
+      Passage.open(null,()=>{
+        if(hunt!==paused || room.id!==state.id || room.step!==state.steps)return;
+        if(!hunt.found.length) {
+          hunt.tones=baseTones();
+          hunt.hz=state.garden?.hz||528;
+        }
+        begin();
+        arrive();
+      });
+    }
+    pond.onclick=visitPond;
     function presentGuide() {
       if (!open()||committed)return;
+      hunt.ring=null;
       stop();
       sleepFrame();
+      pond.hidden=!Passage?.canVisit();
+      label($("soundings-shore"),tr(hunt.found.length===3 ? "鯨のいる池へ" : hunt.found.length ? "波紋の池へ" : "石橋の池に寄る"));
+      panel.open=false;
+      waterPanel();
       const here=$("soundings-memory"),find=$("soundings-find");
       here.hidden=!room.relic;
       if(room.relic){
@@ -7780,7 +7898,7 @@
       }));
       const song=$("soundings-song");
       if(song)label(song,tr(hunt.found.length===3 ? "三音がそろいました。どの印を押しても鯨が歌います。" :
-        "三音で鯨が歌います。集めずに進んでも大丈夫です。"));
+        hunt.found.length ? "池に届いた音　{notes}" : "三音で鯨が歌います。集めずに進んでも大丈夫です。",{notes:hunt.found.map(toneTitle).join(" → ")}));
       list.replaceChildren();
       for(const [i,d] of doors.entries()){
         const opt=document.createElement("button"),n=document.createElement("b"),body=document.createElement("span");
@@ -7943,7 +8061,11 @@
       if(!view||!open())return;
       const calm=still();
       const swell=hunt.found.length===3 ? (calm ? .65:clamp01(1-(clock-call)*.159)):0;
-      view.draw(player,hunt,calm?0:clock,near,stops,trail,swell);
+      const offscreen=view.draw(player,hunt,calm?0:clock,near,stops,trail,swell);
+      if(room.offscreen!==offscreen) {
+        room.offscreen=offscreen;
+        describe();
+      }
       framesDue=false;
     }
     function sleepFrame(){
@@ -8046,8 +8168,9 @@
       const echo=buttons[0].classList.contains("echo");
       if (!hunt || hunt.cycle!==state.cycle || hunt.run!==state.visits) {
         room=null;
-        const stones=Inlet.bridge(state.inlet||Inlet.empty(),state.forest).stones;
-        hunt={cycle:state.cycle,run:state.visits,tones:stones,found:[],seen:new Set(),hz:state.garden?.hz||528};
+        hunt={cycle:state.cycle,run:state.visits,tones:baseTones(),found:[],seen:new Set(),
+          hz:state.garden?.hz||528,trial:firstReply,ring:null};
+        firstReply="";
         call=-8;
       }
       const same=room && room.step===state.steps && room.id===state.id;
@@ -8055,7 +8178,8 @@
       const answered=same && room.echo && !echo;
       sleepFrame();releaseInput();
       view?.release();view=null;
-      committed=false;near=-1;stops=[];target=null;trail=[];notice="";
+      hunt.ring=null;
+      committed=false;if(!resumeHere)near=-1;stops=[];target=null;trail=[];notice="";
       if(!resumeHere) {
         room=Hollow.plan(state.id,buttons.length,state.visits[state.id]);
         room.step=state.steps;room.echo=echo;
@@ -8088,26 +8212,32 @@
       heading.focus({preventScroll:true});
       sound();tune();
       view=paintHollow(canvas,ctx,room,doors,still());
-      place();describe();resize();
+      if(!resumeHere)place();
+      describe();resize();
     }
     function arrive(){
       // A missing drawing surface must not consume a second step of the story.
       try { build(); } catch { finish(false,true); }
     }
-    function finish(ending=false,failed=false) {
+    function releaseView() {
       Preferences.walk=null;
       sleepFrame();releaseInput();Audio.stopLake();
       if(guide.open)guide.close();
       if(dialog.open)dialog.close();
-      document.body.classList.remove("in-hollow");
-      Mandala.comfort(Preferences.readingComfort);
       view?.release();view=null;canvas.width=canvas.height=1;
       const chart=$("soundings-chart");
       chart.onclick=null;
       if(!chart.hidden)chart.width=chart.width;
       $("soundings-journal").querySelector("ol").replaceChildren();
       $("soundings-doors").replaceChildren();
+      for(const id of ["water-none","water-fixed","water-fly"])$(id).onclick=null;
+    }
+    function finish(ending=false,failed=false) {
+      releaseView();
+      document.body.classList.remove("in-hollow");
+      Mandala.comfort(Preferences.readingComfort);
       if(ending || failed) {
+        firstReply="";
         room=null;hunt=null;doors=[];labels.replaceChildren();
       }
       if(failed){
@@ -8124,7 +8254,13 @@
       Preferences.canWalk=true;
       gate.disabled=false;gate.hidden=false;resume.hidden=false;
     }
-    gate.onclick=()=>{if(!entered && !gate.disabled){begin();enter();}};
+    function startWalk(trial=""){
+      if(entered || gate.disabled)return;
+      firstReply=trial;
+      begin();
+      enter();
+    }
+    gate.onclick=()=>startWalk();
     resume.onclick=()=>{
       if(!entered || !state.id || !Preferences.canWalk ||
           document.body.matches(".omega,.surfaced") || choicesEl.querySelector(".chosen"))return;
@@ -8157,6 +8293,7 @@
     window.addEventListener("resize",resize);
     function pause() {
       if(!dialog.open)return;
+      hunt.ring=null;
       stop();sleepFrame();
     }
     window.addEventListener("blur",pause);
@@ -8166,7 +8303,7 @@
       else if(dialog.open){Mandala.comfort(true);sound();resize();}
     });
     window.addEventListener("pageshow",()=>{if(dialog.open){sound();resize();}});
-    return {enable,begin};
+    return {enable,begin,startWalk};
   })();
 
   function setupReadingSettings() {
@@ -8330,6 +8467,7 @@
   function setupListening() {
     const gate=$("listen-gate"),dialog=$("listening"),close=$("listen-close");
     const buttons=[$("listen-a"),$("listen-b")],note=$("listen-note");
+    const walk=$("listen-walk"), choices=[$("listen-walk-a"),$("listen-walk-b")];
     const reveal=$("listen-reveal"),answer=$("listen-answer"),settings=$("listen-settings");
     if(!dialog?.showModal || ![gate,close,...buttons,note,reveal,answer,settings].every(Boolean))return;
     const phrase=Inlet.phrase([{tree:0,answer:"water"}]);
@@ -8355,6 +8493,12 @@
       reveal.textContent=tr(shown?"伏せて聴き直す":"違いを見る");
       reveal.setAttribute("aria-expanded",String(shown));
       answer.hidden=!shown;
+      walk.hidden=!shown || !Preferences.canWalk || !canVary() || !canPlay();
+      choices.forEach((button,i)=>{
+        button.disabled=walk.hidden || current!==-1;
+        const side=i===0?"A":"B";
+        button.textContent=walk.hidden?"":tr(i===variable ? "{side} ゆらぎで地下へ" : "{side} 固定で地下へ",{side});
+      });
       let cue;
       if(!Audio.available)cue=tr("この環境では音を再生できません。");
       else if(!canPlay())cue=tr("設定で音をオンにして、音量を上げてください。");
@@ -8404,6 +8548,16 @@
       } catch { done(i,id,false); }
     }
     buttons.forEach((b,i)=>b.addEventListener("click",()=>play(i)));
+    choices.forEach((button,i)=>button.addEventListener("click",()=>{
+      if(!shown || button.disabled || !dialog.open || !canPlay() || !canVary() || !Preferences.canWalk)return;
+      leave();
+      // A reload after choosing a reply should lead to the title again.
+      if(window.location.hash==="#listen") {
+        try { window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search); }
+        catch { /* An embedded player can disallow history updates. */ }
+      }
+      DepthWalk.startWalk(i===variable ? "fly" : "fixed");
+    }));
     reveal.addEventListener("click",()=>{
       if(shown){
         fresh();
@@ -8469,7 +8623,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e81", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e82", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -8488,7 +8642,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e81", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e82", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -8599,7 +8753,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e81", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e82", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
