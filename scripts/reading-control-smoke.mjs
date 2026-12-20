@@ -6,6 +6,8 @@ import vm from "node:vm";
 import { localeSource } from "./reading-locale-smoke.mjs";
 
 const source = readFileSync(new URL("../slice.js", import.meta.url), "utf8");
+const pathSource = source.match(/  const GardenPath = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/)[0];
+const GardenPath = vm.runInNewContext(pathSource + "\nGardenPath");
 const followSource = source.match(/  const Follow = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/)?.[0];
 assert.ok(followSource, "production scroll-follow controller exists");
 for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]) {
@@ -35,7 +37,7 @@ for (const key of ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", 
   context.follow.stick();
   assert.equal(sceneEl.scrollTop, 500, "the reader can scroll back as soon as the reply appears");
 }
-const names = ["clearReadingControl", "armReadingControl", "readingAction", "syncReadingControl", "readScene", "showReadingPlace", "arrivalOpening", "shoreChoices", "waitingScene", "nextNightHint", "lastFootsteps", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
+const names = ["clearReadingControl", "armReadingControl", "readingAction", "syncReadingControl", "readScene", "showReadingPlace", "arrivalOpening", "landingLine", "shoreChoices", "waitingScene", "nextNightHint", "lastFootsteps", "renderNode", "renderEdge", "endingReflection", "renderEndingRecord"];
 const production = names.map((name) => {
   const match = source.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`));
   assert.ok(match, `production ${name} exists`);
@@ -69,7 +71,7 @@ function harness(reduced = false) {
   const node = (title) => ({ title, lines, choices: [] });
   const state = { steps: 0, visits: {}, cycle: 0, legacy: { maxRank: 0 }, observer: 1, dread: 0, rank: 0, echoDone: {}, attunement: 0, returnPaths: 5, maxSink: 0.5, resisted: 0, refused: 0 };
   const context = vm.createContext({
-    state, DATA: { start: "zero", nodes: { zero: node("entry"), A: node("junction"), Q: node("echo") }, edge: { sankLines: lines, heldLines: lines } },
+    state, GardenPath, DATA: { start: "zero", nodes: { zero: node("entry"), A: node("junction"), Q: node("echo") }, edge: { sankLines: lines, heldLines: lines } },
     document: { createElement: () => new Element(), body: new Element() },
     $: (id) => id === "reveal-now" ? button : place,
     sceneEl: scene, choicesEl: new Element(), readingFinish: null, sceneSkipHandler: null, revealToken: 0,
@@ -102,20 +104,20 @@ function harness(reduced = false) {
   return { context, state, scene, button, choices, advance, get saves() { return saves; } };
 }
 
-// The garden line is a one-time addition, never a change to the authored node.
-{
+// The garden and fish are a one-trip prelude, never a change to the authored node.
+for (const koi of [-1,0,1,2]) {
   const h = harness(true), direct = harness(true);
   const original = JSON.stringify(h.context.DATA.nodes.zero);
   const carried = { hz: 528, echo: "two pine needles" };
   h.state.fromGarden = carried;
   const forest = { work: "teach", blooms: 3 };
   h.state.fromForest = forest;
-  const inlet = { lights: 5, seeds: [2,0,0], koi: 1 };
+  const inlet = { lights: 5, seeds: [2,0,0], koi };
   h.state.fromInlet = inlet;
   h.context.renderNode("zero"); h.advance(60000);
   direct.context.renderNode("zero"); direct.advance(60000);
-  assert.ok(h.scene.textContent.startsWith(carried.echo));
-  assert.equal(h.scene.textContent.slice(carried.echo.length), direct.scene.textContent);
+  const trace = GardenPath.fish[koi]?.trace || "";
+  assert.equal(h.scene.textContent, carried.echo + trace + direct.scene.textContent);
   for (const key of ["steps","cycle","rank","attunement","returnPaths"]) assert.equal(h.state[key], direct.state[key]);
   assert.equal(h.state.fromGarden, null);
   assert.equal(h.state.garden, carried);
@@ -129,6 +131,7 @@ function harness(reduced = false) {
   assert.equal(h.state.inlet, null);
   assert.equal(h.state.cycle, 1);
   assert.ok(!h.scene.textContent.includes(carried.echo));
+  if (trace) assert.ok(!h.scene.textContent.includes(trace));
   assert.equal(JSON.stringify(h.context.DATA.nodes.zero), original);
 }
 
@@ -260,6 +263,7 @@ for (const covered of [false, true]) {
     assert.deepEqual({ ...cost, t, sub }, { ...base.choices.find(o => o.to === "reborn"), t, sub });
     assert.equal(threshold.choices.length, base.choices.length + 1);
     assert.equal(threshold.lines[1].t === "the cup", origin === "Omega");
+    if (origin === "Omega") assert.equal(threshold.lines[0].landing, threshold.lines[0].t);
     assert.equal(c.waitingScene("reborn", story.nodes.reborn, { from: origin }), story.nodes.reborn);
     assert.ok(!state.waiting.asked, "just seeing the option does not commit the question");
     const reunion = c.waitingScene("reborn", story.nodes.reborn, { from: origin, ask: true });
@@ -281,6 +285,8 @@ for (const covered of [false, true]) {
     const next = c.waitingScene("zero", story.nodes.zero);
     assert.ok(next.lines.every(l => english[l.t]) && english[next.choices[0].t] && english[next.choices[0].sub]);
     assert.match(next.lines[2].t, covered ? /返事をして/ : /隠してみて/);
+    assert.ok(english[next.lines[0].landing]);
+    assert.match(next.lines[0].landing, covered ? /私の声/ : /灯を隠したら/);
     assert.equal(state.waiting, null);
     assert.equal(c.waitingScene("zero", story.nodes.zero), story.nodes.zero);
     assert.equal(JSON.stringify(story.nodes), original);
@@ -315,11 +321,15 @@ for (const from of ["B_soma", "D_soma", "F_soma", "J_soma", "N_soma"]) {
       assert.deepEqual(h.scene.children.map(p => p.textContent), [consequence, ...story.nodes[to].lines.slice(1).map(l => l.t)],
         `${from}/${mode}: the consequence replaces one paragraph, never adds a second copy`);
       assert.deepEqual(h.choices, ["normal"], "consequence reveal exposes one choice set");
+      const landing = h.scene.children[0].getAttribute("data-landing");
+      assert.ok(landing && english[landing], "same arrival is available when walking in either language");
+      assert.notEqual(landing, h.context.landingLine(from, to, !arrival.deep));
       assert.equal(JSON.stringify(story.nodes[to]), original, "canonical story data is never overwritten");
       assert.equal(h.state.attunement, 0, "rendering consequences does not award recognition");
       assert.equal(h.state.returnPaths, 5, "rendering consequences does not spend ways back");
       h.context.renderNode(to, arrival); h.advance(60000);
       assert.equal(h.scene.children[0].textContent, story.nodes[to].lines[0].t, "revisit keeps its own opening");
+      assert.ok(!h.scene.children[0].getAttribute("data-landing"), "no stale reply when revisiting");
       h.context.renderNode("A"); h.advance(60000);
       assert.equal(h.scene.children[0].textContent, "first line", "consequence cannot leak into the next scene");
       if (mode === "full") outcomes.push(consequence);
@@ -358,6 +368,8 @@ for (const [from, to, deep, quiet] of [
       const opening = h.scene.children[0].textContent;
       assert.match(opening, choice.deep ? deep : quiet);
       assert.ok(english[opening]);
+      if (!(from === "S_reso" && choice.deep))
+        assert.ok(english[h.scene.children[0].getAttribute("data-landing")], from + " translated walk");
       if (from === "S_reso" && choice.deep) assert.equal(opening, story.nodes[to].lines[0].t);
       else assert.notEqual(opening, story.nodes[to].lines[0].t);
     }

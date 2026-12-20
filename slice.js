@@ -1268,6 +1268,28 @@
     return passages[from + ">" + to]?.[deep === true ? 1 : 0] || null;
   }
 
+  // Only an actual arrival paragraph gets a shorter walking line. When
+  // revisiting, detouring or changing modes, the rendered page is authoritative.
+  function landingLine(from, to, deep) {
+    const lines = {
+      "B>C": ["玄関に、小さな長靴が残る。", "昔の家だ。鍵が、ずいぶん高い。"],
+      "C>D": ["向こうの靴音も、一歩。", "戸の向こうの私が言う。「ただいま」"],
+      "J>K": ["鎖が止んでも、問いは口の中に。", "柵の向こうから「そっちには、何がある？」"],
+      "B_soma>D_soma": ["私の前に、誰かの足跡。", "床に、私の踵だけが深く残る。"],
+      "D_soma>F_soma": ["手を開く。何かが落ちた。", "指を曲げる。あの重さが戻る。"],
+      "F_soma>J_soma": ["波が引く。水底に、届かなかった言葉。", "言えなかった一言が、粒になって沈む。"],
+      "J_soma>N_soma": ["拾わなかった手にも、火の熱。", "水底の一粒が、指の中で熱い。"],
+      "N_soma>S_soma": ["火に背を向けた。影の縁が光る。", "火を鎮めた手に、淡い光が残る。"],
+      "B_reso>E_reso": ["踵を上げる。爪先に水が戻る。", "格子の跡がついた指を、水がよける。"],
+      "E_reso>H_reso": ["水が来た。虫が私の靴に乗る。", "葉を浮かせた隙に、虫が石へ渡る。"],
+      "H_reso>M_reso": ["重ねた石の上で、コップが雨を受ける。", "枝を引く。雫がコップを鳴らす。"],
+      "M_reso>S_reso": ["ひと息吹くと、コップに八つの月。", "唇の波が、月を八枚に割った。"],
+      "S_reso>Y_reso": ["返したコップに、誰かが息を吹く。", null],
+      "Y_reso>Z": ["足もとで、水がもう一度だけ石を打つ。", "手を開いても、青い縁の欠けがわかる。"]
+    };
+    return lines[from + ">" + to]?.[deep === true ? 1 : 0];
+  }
+
   // 岸に着いたときの動作を、この場面のコップの択だけに渡す。水音を選べば格子での記憶が残る。
   function shoreChoices(choices, arrival) {
     const returned = arrival?.from === "S_reso" && arrival.kind === "descend" && !arrival.deep;
@@ -1300,7 +1322,9 @@
       state.waiting = null;
       if (!waiting.asked) return node;
       return { ...node, fixedReply: true, lines: [
-        { who: "n", t: "『まだ、見ている？』" },
+        { who: "n", t: "『まだ、見ている？』", landing: waiting.covered
+          ? "「まだ、見ている？」\nあの子は私の声を覚えている。"
+          : "「まだ、見ている？」\n灯を隠したら、誰が来る？" },
         { who: "body", t: "薄明かりの中で、右の小指だけが、誰かと約束をする形に曲がっている。" },
         { who: "voice", t: waiting.covered ? "『今度は、明かりを隠す前に返事をして。あの子、声を覚えてるから』" : "『今度は、明かりを隠してみて。誰が迎えに来るか、見えるから』" },
         { who: "n", t: "机の下で、靴の踵がふたつ、こつんと鳴った。" }
@@ -1317,7 +1341,7 @@
       const clue = waiting.clue || "背中合わせに、誰かが座っている。私が息を止めても、もうひとつの背中がふくらんだ。";
       return { ...node, choices: [...node.choices, ask],
         lines: id === "Omega" ? [
-          { who: "voice", t: "『待ってたよ』" }, { who: "body", t: clue }, ...node.lines.slice(1)
+          { who: "voice", t: "『待ってたよ』", landing: "『待ってたよ』" }, { who: "body", t: clue }, ...node.lines.slice(1)
         ] : node.lines };
     }
 
@@ -1386,7 +1410,8 @@
       const firstVisit = state.cycle === 0 && state.visits[id] === 1;
       const opening = arrivalOpening(arrival.from, id, arrival.deep, firstVisit);
       if (opening && node.lines?.length) {
-        node = { ...node, lines: [{ ...node.lines[0], t: opening }, ...node.lines.slice(1)] };
+        const landing = landingLine(arrival.from, id, arrival.deep);
+        node = { ...node, lines: [{ ...node.lines[0], t: opening, landing }, ...node.lines.slice(1)] };
       }
     }
     state.id = id;
@@ -1404,7 +1429,12 @@
       state.fromForest = null;
       state.inlet = state.garden ? state.fromInlet || null : null;
       state.fromInlet = null;
-      if (state.garden) node = { ...node, lines: [{ who: "body", t: state.garden.echo, lamps: state.inlet?.lights }, ...node.lines] };
+      if (state.garden) {
+        const above = [{ who: "body", t: state.garden.echo, lamps: state.inlet?.lights }];
+        const fish = GardenPath.fish[state.inlet?.koi];
+        if (fish) above.push({ who: "n", t: fish.trace });
+        node = { ...node, lines: [...above, ...node.lines] };
+      }
     }
     if (typeof node.observer === "number" && node.observer > 0) state.observer = Math.max(state.observer, node.observer);
     applyAtmosphere(node);
@@ -1428,6 +1458,7 @@
       const p = document.createElement("p");
       p.className = "hz-line " + (WHO_CLASS[line.who] || "") + (line.cross ? " cross" : "") + (line.foreign ? " foreign" : "");
       p.lang = line._lang || "ja";
+      if (line.landing) p.setAttribute("data-landing", tr(line.landing));
       if (line.lamps) {
         p.className += " cove-light";
         for (let i=0; i<3; i++) if (line.lamps & (1<<i)) p.className += " lamp-" + i;
@@ -3825,9 +3856,12 @@
       return false;
     }
     const fish = [
-      { name:"金の鯉", hz:528, color:"#ffcf71", guide:"金の鯉は雫の島へ。好きな島に三粒植える。" },
-      { name:"朱の鯉", hz:417, color:"#ff8055", guide:"朱の鯉は風の島へ。好きな島に三粒植える。" },
-      { name:"白の鯉", hz:639, color:"#fff1dc", guide:"白の鯉は星の島へ。好きな島に三粒植える。" }
+      { name:"金の鯉", hz:528, color:"#ffcf71", guide:"金の鯉は雫の島へ。好きな島に三粒植える。",
+        trace:"床に落ちた雫の中で、金の鯉が尾を振った。" },
+      { name:"朱の鯉", hz:417, color:"#ff8055", guide:"朱の鯉は風の島へ。好きな島に三粒植える。",
+        trace:"朱の鯉が机の下を泳ぎ抜けた。足首に、ひとすじの風。" },
+      { name:"白の鯉", hz:639, color:"#fff1dc", guide:"白の鯉は星の島へ。好きな島に三粒植える。",
+        trace:"白の鯉が私の影を横切る。鱗から星がひとつ、こぼれた。" }
     ];
     function koi(i, time) {
       const phase = time*.43+i*2.5;
@@ -3902,6 +3936,21 @@
     if(i===2) spot(.05,.14,.14,.1,"#505975");
     spot(.02,-.08,.39,.042,"#fffce39e");
     for(const sign of [-1,1]) spot(.77,sign*.18,.056,.046,"#251b28");
+    c.restore();
+  }
+
+  // The same small reflection over the fish marks the destination below
+  // and the note it brought back. Reuse the bridge's three silhouettes.
+  function koiMark(c,tree,x,y,r) {
+    const color=Inlet.colors[tree];
+    c.save();
+    c.translate(x,y);
+    c.beginPath();c.arc(0,0,r,0,Math.PI*2);
+    c.fillStyle="#071d2eee";c.fill();
+    c.lineWidth=Math.max(1,r*.08);c.strokeStyle=color;c.stroke();
+    c.scale(r/16,r/16);c.translate(-12,-12);
+    c.lineCap="round";c.lineJoin="round";c.lineWidth=2.3;
+    c.stroke(Inlet.symbol(tree));
     c.restore();
   }
 
@@ -4177,7 +4226,7 @@
       if (typeof Path2D!=="undefined") {
         c.translate(44,44); c.scale(13,13);
         c.lineWidth=2.3; c.lineJoin=c.lineCap="round";
-        c.stroke(new Path2D(Inlet.glyphs[tree]));
+        c.stroke(Inlet.symbol(tree));
       }
     }));
     const fixed=objects.length;
@@ -4493,6 +4542,7 @@
             ctx.strokeStyle=selected ? (j ? color+"8f":"#fff5caef") : color+"38";ctx.stroke();
           }
           paintKoi(ctx,i,W*x,H*y,a,unit*.067,t*12);
+          if(p.carried.includes(i))koiMark(ctx,i,W*x,H*y-unit*.091,unit*.033);
         }
       }
       if (wave) {
@@ -4536,7 +4586,8 @@
     const inletButton = $("stroll-inlet"), school = $("pond-koi");
     const whale=$("pond-whale"), song=state.whale;
     const ripples=$("pond-ripples"), echo=!song && state.ripples;
-    let sung=false,echoVisible=false;
+    p.carried=(song||echo)?.stones.filter(s=>s.guided).map(s=>s.tree) || [];
+    let sung=false,echoVisible=false,touchedFish=false;
     const chimes = $("stroll-chimes");
     const bells = chimes ? Array.from(chimes.children) : [];
     const pool = $("stroll"), fishButtons = school ? Array.from(school.children) : [];
@@ -4633,8 +4684,10 @@
       } else if(p.peek && song && sung) {
         const phrase=song.stones.map(s=>tr(Inlet.names[s.tree])).join(" → ");
         if(help.textContent!==phrase)help.textContent=phrase;
-      } else if (p.peek && fish) {
-        const caption = tr(fish.name) + "　·　" + fish.hz + " Hz";
+      } else if (p.peek && fish && (!song || touchedFish)) {
+        const caption = p.carried.includes(tide.koi) ?
+          tr("{fish}の背に、{note}の印。",{fish:tr(fish.name),note:tr(Inlet.names[tide.koi])}) :
+          tr(fish.name) + "　·　" + fish.hz + " Hz";
         if (help.textContent!==caption) help.textContent=caption;
       } else write(help, p.peek && song ? "鯨に触れると、あの三音が返る" :
         p.peek ? "鯉に触れると、一匹ずつ違う音" :
@@ -4650,7 +4703,10 @@
         const caption=p.peek ? pathLabel : tr("地下に戻る");
         if (exit.textContent!==caption) exit.textContent=caption;
       }
-      if (school && school.hidden!==!p.peek) school.hidden=!p.peek;
+      if (school && school.hidden!==!p.peek) {
+        if(p.peek)positionFish();
+        school.hidden=!p.peek;
+      }
       if (whale && whale.hidden===!!(song && p.peek)) whale.hidden=!(song && p.peek);
       if (lastSelection!==tide.koi) {
         lastSelection=tide.koi;
@@ -4701,17 +4757,23 @@
       if (before!==p.z) soundStones(cross(before,p.z));
       status();
       paint(p,time,wave,berth);
+      positionFish();
+      // Let the last ripple settle, then retire the frame loop completely.
+      if (stop || keys.size || dx || dz || (!quiet && now<until)) frame=requestAnimationFrame(tick);
+    }
+    // Taps are possible before the first paint (and immediately on rotation).
+    // Never expose all three targets in the top-left corner above Exit.
+    function positionFish() {
       if (p.peek) fishButtons.forEach((b,i)=>{
         const k=GardenPath.koi(i,time);
         b.style.transform="translate("+k.x*width+"px,"+k.y*height+"px) translate(-50%,-50%)";
       });
-      // Let the last ripple settle, then retire the frame loop completely.
-      if (stop || keys.size || dx || dz || (!quiet && now<until)) frame=requestAnimationFrame(tick);
     }
     function resize() {
       const w=canvas.clientWidth, h=canvas.clientHeight;
       if (!w || !h) return;
       width=w; height=h;
+      positionFish();
       berth=GardenPath.dock(w,h);
       // Leave the three koi, their boat and their tap targets undisturbed.
       if(whale && song) {
@@ -4741,9 +4803,13 @@
       sung=false;
       const w=canvas.clientWidth, h=canvas.clientHeight;
       const positions=[0,1,2].map(i=>GardenPath.koi(i,time));
-      const fish=picked ?? positions.findIndex(k=>Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,Math.min(w,h)*.093));
+      const unit=Math.min(w,h);
+      const fish=picked ?? positions.findIndex((k,i)=>
+        Math.hypot((x-k.x)*w,(y-k.y)*h)<=Math.max(24,unit*.093) ||
+        (p.carried.includes(i) && Math.hypot((x-k.x)*w,(y-k.y)*h+unit*.091)<=Math.max(22,unit*.033)));
       wave={ x, y, age:0, fish };
-      if(fish>=0) { tide.koi=fish; status(); }
+      touchedFish=fish>=0;
+      if(touchedFish) { tide.koi=fish; status(); }
       ring(positions[fish]?.hz); wake();
     }
     if(whale && song) {
@@ -4758,7 +4824,8 @@
     }
     fishButtons.forEach((button,i)=>{
       const fish=GardenPath.fish[i];
-      button.setAttribute("aria-label",tr(fish.name)+"　"+fish.hz+" Hz");
+      const cargo=p.carried.includes(i) ? "　"+tr(Inlet.names[i]) : "";
+      button.setAttribute("aria-label",tr(fish.name)+"　"+fish.hz+" Hz"+cargo);
       listen(button,"click",()=>{
         if (!p.peek) return;
         const k=GardenPath.koi(i,time);
@@ -4878,6 +4945,13 @@
     function empty() { return { seeds: [], lights: 0, order: [], koi: -1 }; }
     // The first seed is always the player's choice. Undo brings the guide back.
     function leader(tide) { return tide.seeds.length ? -1 : tide.koi; }
+    // A koi knows its island's motif, not a button position. A melody may
+    // repeat a note or omit it entirely. Never rearrange it to suit a guide.
+    function koiGuide(tide, tones, found) {
+      const tree=tide?.koi;
+      if(!GardenPath.fish[tree] || found.some(i=>tones[i].tree===tree))return -1;
+      return tones.findIndex(s=>s.tree===tree);
+    }
     function grow(tide, gift) {
       const levels = [0, 0, 0];
       if (gift) return gift.levels;
@@ -4941,11 +5015,13 @@
       "M12 1.5Q13.5 10.5 22 12Q13.5 13.5 12 22.5Q10.5 13.5 2 12Q10.5 10.5 12 1.5ZM19 3v4m-2-2h4"
     ];
     const colors = ["#98f2dd", "#ffdf91", "#ffb9b1"];
+    const symbols = [];
+    const symbol = tree => symbols[tree] || (symbols[tree]=new Path2D(glyphs[tree]));
     // The old spiral is the only source. Never persist island choices or flower taps.
     function lilies(cycle) {
       return [4,3,5,2,7,1,6,0,8].slice(0,Math.max(0,cycle|0));
     }
-    return { empty, leader, grow, land, harvest, round, bridge, phrase, names, glyphs, colors, lilies };
+    return { empty, leader, koiGuide, grow, land, harvest, round, bridge, phrase, names, glyphs, symbol, colors, lilies };
   })();
 
   // The tide pool is drawn only while visiting. Cache the coast and each rooted
@@ -6007,11 +6083,17 @@
       const composed = outing && (state.whale || state.ripples);
       let verse = tr(!atlas ? scene.verse : composed ? "拾った音はそのまま。好きな庭の音を、帰り道に残せます。" :
         "ひとつ選ぶと、その庭の音を水の下へ持っていける。");
+      if (crossing && !outing && GardenPath.fish[tide.koi])
+        verse = tr("水の中の私は、動かない。\n私の影をくぐって、{fish}が先に沈む。",{fish:tr(GardenPath.fish[tide.koi].name)});
       if (home && edge.attuned) verse = tr(state.waiting?.covered ?
         "灯を隠した手をひらく。" : "声を返した唇に、夜露がつく。") + "\n" + verse;
       $("path-verse").textContent = verse;
       const reminders = [];
       if (home && state.garden) reminders.push(tr(state.garden.homecoming));
+      const carried=reunion && reunion.stones.find(s=>s.guided);
+      if (carried) reminders.push(tr("{fish}の背に、{note}の印。",{
+        fish:tr(GardenPath.fish[carried.tree].name),note:tr(Inlet.names[carried.tree])
+      }));
       if (reunion) reminders.push(tr(state.whale ? "528の池で、鯨が三つの音を覚えている。" :
         state.ripples.stones.length===1 ? "地下で拾った一音が、池にひとつ、輪を描く。" : "池に、ふたつの輪。地下で音を拾った順に。"));
       if (gift && (departure || home || atWater())) reminders.push(tr(gift.line));
@@ -6526,8 +6608,13 @@
       const tree=hunt.tones[i].tree,color=Inlet.colors[tree];
       const [x,y]=pin(p,{kind:"well",i},color);
       c.save();c.translate(x-21,y-21);c.scale(1.75,1.75);
-      c.strokeStyle=color;c.lineWidth=1.92;c.stroke(new Path2D(Inlet.glyphs[tree]));
+      c.strokeStyle=color;c.lineWidth=1.92;c.stroke(Inlet.symbol(tree));
       c.restore();
+      if (i===hunt.guide) {
+        const offset=63;
+        paintKoi(c,tree,x,y+offset,-1.22,21,0);
+        marks.push({p:Hollow.point(p.x,p.y+offset/rise),hit:{kind:"well",i},fish:true});
+      }
       if(hunt.found.includes(i)) {
         oval(x+24,y+19,13,13,color,ink,2);
         shape([x+17,y+19,x+22,y+24,x+31,y+13],null,ink,3.8);
@@ -6539,7 +6626,7 @@
       glint(x,y,15,color);
     }
     const [x,y]=xy(player);
-    const close=marks.some(m=>Hollow.length(m.p,player)<1.18);
+    const close=marks.some(m=>!m.fish && Hollow.length(m.p,player)<1.18);
     const v=close?y+36:y;
     halo(x,v,unit*.92,"#ff6e40",.65);
     oval(x,v,14,14,"#fc6538","#fff3cc",3.5);
@@ -6549,7 +6636,7 @@
       let best=1.7,picked=null;
       for(const m of marks){
         const d=Hollow.length(p,m.p);
-        if(d<best){best=d;picked=m.hit;}
+        if(d<best && (!m.fish || d<1.2)){best=d;picked=m.hit;}
       }
       if(picked)return picked;
       const end=Hollow.floor(room,p);
@@ -6577,7 +6664,7 @@
     const pi=Math.PI, tau=2*pi, {cos,sin}=Math;
     const layer=()=>document.createElement("canvas");
     const far=layer(), stone=layer();
-    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,gatePan,toneBounds;
+    let w,h,unit,rise,ratio,padX,ox,oy,camX,camY,gatePan,toneBounds,centreY;
     let c, random;
     const rnd=n=>random()*n;
     const {use,by,finish,oval,shape,stroke,fade,halo,glint,arch,starWhale}=lakeBrush(ctx);
@@ -7473,6 +7560,16 @@
       if(w<1||h<1)return;
       unit=Math.min(h*.078,w/([0,11.5,11.5,14.35,17.25,20.6][doors.length]||21),Math.max(w/21,h*.068),106);
       rise=Math.min(h*.0305,unit*(doors.length>2 ? 1.02:.85));
+      // Reserve two lines of story and the hint, even when the current
+      // sentence is short. Only adjust projection on resize, never mid-step.
+      const caption=document.querySelector(".hollow-caption").getBoundingClientRect();
+      const lineHeight=parseFloat(getComputedStyle($("hollow-line")).lineHeight);
+      const hintHeight=parseFloat(getComputedStyle($("hollow-hint")).lineHeight);
+      const foot=Math.min(caption.top,caption.bottom-2*lineHeight-hintHeight-5);
+      const horizon=h*.515-map.spawn.y*rise;
+      const clearance=Math.max(19,Math.min(38,unit*.72));
+      rise=Math.min(rise,Math.max(h*.019,(foot-horizon-clearance)/(map.spawn.y+6.35)));
+      centreY=horizon+map.spawn.y*rise;
       // Fit names on two lines before falling back to a number. One long
       // fragment must not hide the other memories, especially in English.
       const cap=doors.length<2 ? w-16 : Math.floor(unit*Math.abs(map.gates[0].x-map.gates[1].x)-4);
@@ -7545,12 +7642,39 @@
           oval(0,0,u*.287,u*.287,dark,tone,1.48);
           const z=Math.max(14,u*.399)/24;
           c.scale(z,z);c.translate(-12,-12);
-          c.strokeStyle=tone;c.lineWidth=2.0;c.stroke(symbols[tree]);
+          c.strokeStyle=tone;c.lineWidth=2.0;c.stroke(Inlet.symbol(tree));
         } else glint(0,0,u*(.106+call*.09),tone);
         c.restore();
       });
     }
-    const symbols=Inlet.glyphs.map(d=>new Path2D(d));
+    // Swim under the bridges, alongside the traveller. The fish is another
+    // way to touch an existing well, never a shortcut past a door.
+    let swimmer=null;
+    function guideKoi(p,hunt,t) {
+      swimmer=null;
+      const i=hunt.guide;
+      if(i<0)return;
+      const tree=hunt.tones[i].tree, dest=screen(map.wells[i]);
+      const side=i===1 ? -1 : 1;
+      const along=i ? clamp01(p.x/map.wells[i].x) : 0;
+      const bridge=map.form!==0;
+      const start=bridge ? 4.12 : 3.37;
+      const x=camX+side*unit*(start+(7.87-start)*along+.17*sin(t*1.8));
+      const y=camY+rise*((bridge ? 6.21:5.15)+.14*cos(t*1.8));
+      const size=Math.max(12,Math.min(34,unit*.56,bridge ? rise : Infinity));
+      if(x<size || x>w-size || y>h*.75)return;
+      const curve=GardenPath.current(x,y,dest.x,dest.y,unit*.83*side*(i ? 1 : -1));
+      const angle=curve(0).angle+.13*sin(t*2.3);
+      const hue=GardenPath.fish[tree].color;
+      halo(x,y,size*2.62,hue,.38);
+      lightCurrent(c,curve,size*12,t,hue);
+      oval(x,y,1.8*size,.85*size,null,hue+"63",1.1,angle);
+      paintKoi(c,tree,x,y,angle,size,t*5.1);
+      // Side bridges cover the water immediately above the koi.
+      const mx=bridge ? x-side*size*1.74 : x, my=bridge ? y : y-size*1.59;
+      koiMark(c,tree,mx,my,Math.max(9,size*.63));
+      swimmer={x,y,mx,my,size,i};
+    }
     function draw(p,hunt,t,near,path,trail,pulse) {
       if(!w||!h)return;
       c=use(ctx);
@@ -7561,11 +7685,12 @@
       const free=clamp01((p.y+3.8)/3.6);
       const rail=Math.max(-gatePan,Math.min(gatePan,drift));
       camX=w/2-rail-(drift-rail)*free;
-      camY=h*.515+(map.spawn.y-p.y)*rise*.53;
+      camY=centreY+(map.spawn.y-p.y)*rise*.53;
       const shift=-p.x*unit*.119;
       c.drawImage(far,-padX+shift,0,w+2*padX,h);
       wake(t);
       if(hunt.found.length===3) whale(t,pulse,shift*.46);
+      guideKoi(p,hunt,t);
       c.drawImage(stone,camX-ox,camY-oy,ox*2,oy+rise*9);
       // These dots trace the real path, including any bends around water.
       let start=p;
@@ -7638,11 +7763,16 @@
         const s=screen(map.wells[i]);
         if(Math.abs(x-s.x)<Math.max(.71*unit,22) && y>s.y-1.68*unit && y<s.y+.27*unit)return {kind:"well",i};
       }
+      if(swimmer) {
+        const {x:u,y:v,mx,my,size,i}=swimmer;
+        if(Math.hypot(x-u,y-v)<Math.max(22,size*1.56) || Math.hypot(x-mx,y-my)<Math.max(22,size*.7))
+          return {kind:"well",i};
+      }
       const p=ground(x,y), end=Hollow.floor(map,p);
       return Hollow.length(p,end)<.45 ? {kind:"floor",end} : null;
     }
     function release(){far.width=far.height=stone.width=stone.height=1;}
-    return {resize,draw,hit,release};
+    return {resize,draw,hit,release,showsKoi:()=>!!swimmer};
   }
   const DepthWalk = (() => {
     const dialog=$("hollow"), guide=$("soundings"), canvas=$("hollow-lake");
@@ -7680,6 +7810,17 @@
       notice=text;until=clock+duration;
       describe();
     }
+    function guideName() {
+      const tree=hunt.tones[hunt.guide].tree;
+      return tr(GardenPath.fish[tree].name);
+    }
+    function shoreVoice() {
+      // Keep the question behind both gates, including after a trip to the pond.
+      if(room.id==="zero" && state.garden)return tr("水底から「まだ、見ている？」");
+      if(room.id==="A" && state.waiting)return tr(state.waiting.covered ?
+        "灯を隠した手に、錆びた糸が巻きつく。" : "返した声が、錆びた糸になって掌に落ちた。");
+      return tr(room.cue);
+    }
     function describe() {
       if(!room)return;
       const d=doors[near], walking=target!==null, echo=room.echo;
@@ -7688,14 +7829,16 @@
         room.id==="zero" ? "門を押すと、手前まで歩いて止まる" : "門へ歩くか、道案内から行き先を選ぶ");
       const memory=room.atRelic && tr(ECHO_BANK[room.id]);
       const trying=!hunt.found.length && hunt.trial && canTry() && hunt.tones.some(s=>s.answer!=="reply") && room.id==="zero";
-      const primary=walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || (trying ? tr("足もとの印をひとつ押すと、水が応える。") : tr(room.cue));
+      const primary=walking ? tag||tr(room.cue) : d?.lead || memory || room.reply || shoreVoice();
       const secondary=walking?tr("歩くのをやめるには「止まる」") :
         d?.effect || d?.sub || (echo ?
           tr(d ? d.skip ? "答えずに進む。認識はそのまま。" : "旅の記憶と合えば、認識が育つ" :
             hunt.seen.size ? "道案内で、見つけた記憶を読み返せる" : "思い出せなければ「先へ」") :
         d ? tr(d.locked?"まだ通れない":"ここから先へ進む") :
         memory ? tr("道案内に、この場所の記憶を残した") :
-        room.relic && !hunt.seen.has(room.id) ? tr("金色の星をたどると、記憶が残る") : guidance);
+        room.relic && !hunt.seen.has(room.id) ? tr("金色の星をたどると、記憶が残る") :
+        trying ? tr("足もとの印をひとつ押すと、水が応える。") :
+        hunt.guide>=0 && room.koiVisible && !room.offscreen ? tr("{fish}に触れて、{note}の音へ",{fish:guideName(),note:toneTitle(hunt.guide)}) : guidance);
       line.lang=(!walking&&d?.lang)||document.documentElement.lang;
       hint.lang=(!walking && !d?.effect && d?.subLang)||document.documentElement.lang;
       label(line,primary);
@@ -7714,6 +7857,7 @@
     function toneTitle(i) { return tr(Inlet.names[hunt.tones[i].tree]); }
     function tune() {
       const box=$("hollow-tones");
+      hunt.guide=Inlet.koiGuide(state.inlet,hunt.tones,hunt.found);
       const filled=hunt.found.length===3;
       const count=tr("水底の音　{n} / 3",{n:hunt.found.length});
       label($("hollow-score"),filled?tr("鯨を呼ぶ"):tr("鯨の歌　{n} / 3",{n:hunt.found.length}));
@@ -7726,8 +7870,11 @@
           n.innerHTML='<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+Inlet.glyphs[tree]+'"/></svg>';
         }
         n.toggleAttribute("data-found",found);
+        n.toggleAttribute("data-koi",i===hunt.guide);
         n.style.setProperty("--beam",Inlet.colors[tree]);
-        n.setAttribute("aria-label",count+"　"+toneTitle(i)+"　"+tr(filled?"鯨を呼ぶ":found?"もう一度鳴らす":"音を探しに行く"));
+        const action=i===hunt.guide ? tr("{fish}を追う",{fish:guideName()}) :
+          tr(filled?"鯨を呼ぶ":found?"もう一度鳴らす":"音を探しに行く");
+        n.setAttribute("aria-label",count+"　"+toneTitle(i)+"　"+action);
       }
     }
     function play(sequence, preview=false) {
@@ -7778,6 +7925,8 @@
       wake();
     }
     function collect(i) {
+      const escort=i===hunt.guide && guideName();
+      if(escort)hunt.tones[i]={...hunt.tones[i],guided:true};
       hunt.found.push(i);
       tune();
       if(hunt.found.length===3)callWhale(true);
@@ -7786,7 +7935,8 @@
         play([i]);
         const wish=hunt.found.length===1 ? tr(Passage?.canVisit() ? "「道案内」から池の波紋を見に行ける" : "三音で鯨が歌います。集めずに進んでも大丈夫です。") :
           tr("あと{n}音で鯨が目を覚ます",{n:3-hunt.found.length});
-        speak(toneTitle(i)+"　·　"+wish,4);
+        speak(escort ? tr("{fish}が{note}を運んだ。「道案内」から池へ",{fish:escort,note:toneTitle(i)}) :
+          toneTitle(i)+"　·　"+wish,4);
       }
     }
     function tone(i) {
@@ -7936,6 +8086,7 @@
         b.type="button";
         b.style.setProperty("--beam",Inlet.colors[hunt.tones[i].tree]);
         b.textContent=(hunt.found.includes(i)?"◆ ":"◇ ")+toneTitle(i);
+        if(i===hunt.guide)b.setAttribute("aria-label",toneTitle(i)+"　"+tr("{fish}を追う",{fish:guideName()}));
         b.onclick=()=>{dismissGuide();tone(i);};
         notes.appendChild(b);
       }
@@ -8062,8 +8213,10 @@
       const calm=still();
       const swell=hunt.found.length===3 ? (calm ? .65:clamp01(1-(clock-call)*.159)):0;
       const offscreen=view.draw(player,hunt,calm?0:clock,near,stops,trail,swell);
-      if(room.offscreen!==offscreen) {
+      const koiVisible=view.showsKoi();
+      if(room.offscreen!==offscreen || room.koiVisible!==koiVisible) {
         room.offscreen=offscreen;
+        room.koiVisible=koiVisible;
         describe();
       }
       framesDue=false;
@@ -8190,8 +8343,10 @@
           if(last && (last.classList.contains("danger") || last.classList.contains("cold")) &&
               !last.classList.contains("hz-onboard-echo")) room.reply=last.textContent;
         }
+        // A mirror question and its verdict take priority over an arrival.
+        // Skipping the question still leaves the last choice to be heard.
+        if(!echo && !room.reply)room.reply=sceneEl.querySelector("[data-landing]")?.getAttribute("data-landing");
         if(state.id==="reborn" && state.waiting?.asked)room.reply=sceneEl.querySelector(".hz-line")?.textContent;
-        if(state.id==="zero" && state.garden)room.reply=tr("庭の音が、水の下までついてきた。");
       }
       labels.replaceChildren();
       doors=buttons.map((button,i)=>marker(button,i,room.labels));
@@ -8623,7 +8778,7 @@
     // 翻訳が取得できなくても日本語の起動は止めない。言語は表紙での明示選択・保存しない。
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
-    fetch("locales/en.json?v=e82", { signal: controller.signal }).then((response) => {
+    fetch("locales/en.json?v=e83", { signal: controller.signal }).then((response) => {
       if (!response.ok) throw new Error("English catalog HTTP " + response.status);
       return response.json();
     }).then((data) => {
@@ -8642,7 +8797,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch("depths-shell.json?v=e82", { cache: "no-store", signal: controller.signal });
+      const res = await fetch("depths-shell.json?v=e83", { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`depths-shell HTTP ${res.status}`);
       const data = await res.json();
       if (!data || typeof data !== "object" || !data.start || !data.nodes || !data.nodes[data.start]) {
@@ -8753,7 +8908,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e82", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e83", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };
