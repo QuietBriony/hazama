@@ -21,6 +21,8 @@ Hazama を触る agent が最初に読む構造マップ。
 
 ## Current Loop（没入版）
 
+E85「Aidaの紙舟」。池でAidaに触れたときだけ `state.waiting.lantern` に門・音・一節を預ける。`waitingScene` が次の零章で `state.lantern` に渡し、五つの水門で一度返して消す。保存対象外。`Passage` は地図で明示した庭の音を池と入江の既定音より優先する。`GardenPath.floatBoat` は `Audio.waterOffset(true)` の一拍分だけを参照し、描画と鯉の判定をそろえる。[試遊手順](../playtest/gardens-e72.md#もう一つの岸)
+
 E84.1。起動に必要な6件を保存した後、`sw.js` の `precacheOptional` が背景などを同時に4件まで保存する。一部が抜けたときだけ不足分を一度再取得する。最初のGETでこの処理を継続し、応答は画像の保存完了を待たない。
 
 E84「岸から見える門」。横の足場で `Hollow.camera` が投影を調整し、門の表示とタップ位置をそろえる。`Inlet.koiLine` は最初の一音を拾うまでは石橋の曲、その後の寄り道では `ripples.remaining` から探せる印を選ぶ。持ち帰った印を優先する。`paintGarden` は停止中に限り、移動時の周辺減光用の領域に地形と動くものより奥の木々を保持する。[池から門までの確認手順](../playtest/gardens-e72.md#岸から見える門)

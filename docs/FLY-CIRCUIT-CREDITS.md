@@ -41,8 +41,11 @@ The projection is **not equivalent** to the original neural simulation.
 Stimulus strength, 10 Hz update clock, leakage, fatigue, noise and musical readout
 are authored toy dynamics, not measured physiology. No neural weights change.
 
-Hazama's newly authored adapter modifies only small details of existing synthesized
-responses and heartbeat: friction pitch, response timing and attenuation.
+Hazama's adapter varies friction pitch, response timing and attenuation in
+the synthesized responses and heartbeat. In E85, the last interval before
+entering the pond also shifts Aida's second note, the paper boat's departure
+and the accompanying koi's movement by up to 80 ms. The circuit stays paused
+in the garden. Muting or disabling it leaves the interval at 560 ms.
 It takes only existing audio scalars and bounded event cues, not raw player text.
 It does not choose routes, award attunement, write storage, communicate with
 Music/Openclaw, or learn preferences. It is not a living

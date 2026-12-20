@@ -39,6 +39,7 @@ function harness(old = false, missingCanvas = false, canWalk = false) {
   const context = {
     $, state, Audio, Preferences: { sound: true, canWalk }, REDUCED: true, REDUCED_UNLOCK_MS: 300, entered: false,
     DepthWalk: { begin() { walks++; } },
+    Path2D: class {}, // koi marks in the raster-free pond test
     window: { ...element(), AudioContext: true }, document: { ...element(), createElement: element },
     performance: { now: () => time }, tr(s) { assert.ok(en[s], "missing translation: " + s); return s; },
     enter() { dives++; }, confirmThen() { dives++; }, descendAgain() {}
@@ -119,7 +120,7 @@ for(const exit of ["close","inlet","cross"]) {
   assert.equal(state.ripples,song);
   assert.deepEqual([state.id,state.steps,state.returnPaths],["B_soma",6,2]);
 }
-const lines = new Set();
+const lines = new Set(), replies = new Set();
 for (const [i, pitch] of pitches.entries()) {
   const h = harness(), { $, click, walk, state, notes } = h;
   walk.open();
@@ -152,6 +153,8 @@ for (const [i, pitch] of pitches.entries()) {
   state.garden = state.fromGarden;
   assert.equal(state.garden.hz, pitch);
   assert.ok(en[state.garden.echo]);
+  assert.ok(en[state.garden.reply]);
+  replies.add(state.garden.reply);
   state.waiting = { covered: i % 2 === 0 };
   walk.open({ attuned: i === 8 });
   assert.equal(notes.at(-1), pitch);
@@ -163,6 +166,7 @@ for (const [i, pitch] of pitches.entries()) {
   assert.equal(h.dives, 1);
 }
 assert.equal(lines.size, 9);
+assert.equal(replies.size, 9);
 {
   const { walk, state, Audio, $, click } = harness();
   state.activeTrunk = "other";
@@ -258,6 +262,18 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
   assert.deepEqual(h.state, {});
 }
 {
+  const {walk, $, state, click} = harness(false,true,true);
+  state.waiting = {covered:true};
+  walk.open({attuned:false});
+  assert.equal($("path-wander").textContent,"Aidaの待つ池へ");
+  click("wander");
+  assert.ok($("path-wander").disabled && $("path-wander").hidden);
+  assert.equal($("path-touch").hidden,false);
+  assert.equal(state.waiting.lantern,undefined);
+  click("go");
+  assert.equal($("passage").dataset.step,"0");
+}
+{
   const { move, guide, target, height, place, atPier, span, middle, home, end, koi } = harness().GardenPath;
   assert(!atPier({ z:home, yaw:0 }));
   assert(!atPier({ z:middle, yaw:Math.PI }));
@@ -313,7 +329,7 @@ const { GardenPath, Inlet } = harness();
       translate:skip,rotate:skip,scale:skip,save:skip,restore:skip,bezierCurveTo:skip,quadraticCurveTo:skip};
     return image;
   }
-  const source=js.slice(js.indexOf("  function paintKoi("),js.indexOf("  function stroll528("));
+  const source=js.slice(js.indexOf("  function paperBoat("),js.indexOf("  function stroll528("));
   const brush=js.match(/  function lakeBrush\(context\) \{[\s\S]*?\n  \}/)[0];
   const paintGarden=vm.runInNewContext(source+"\n"+brush+"\npaintGarden",
     {GardenPath,Inlet,document:{createElement:canvas}});
@@ -340,6 +356,18 @@ const { GardenPath, Inlet } = harness();
   frame({peek:true});
   assert.equal(p.inlays.length,0);
   assert.equal(p.hit,null);
+  const leaf=GardenPath.leaf(screen.width,screen.height);
+  const visit={leaf:{...leaf,scale:leaf.size/screen.width},escort:1,to:"A",lag:.08};
+  GardenPath.floatBoat(visit,.63);
+  assert.equal(visit.glide,0);
+  GardenPath.floatBoat(visit,1.2);
+  assert.ok(Math.abs(visit.glide-.5)<1e-6);
+  assert.equal(GardenPath.koi(0,time,visit).turn,0);
+  assert.ok(GardenPath.koi(1,time,visit).turn>.99);
+  frame({visit,carried:[1]});
+  GardenPath.floatBoat(visit,2);
+  assert.equal(visit.glide,1);
+  frame();
   frame({peek:false,yaw:Math.PI});
   assert.ok(p.inlays.length && p.inlays.every(m=>m.stone.z<4.5));
 }
@@ -350,8 +378,11 @@ assert.deepEqual(Array.from(Inlet.bridge(Inlet.empty(),null).stones,s=>[s.tree,s
   [[0,1.5,""],[1,4.5,""],[2,7.5,""]]);
 {
   const { fish, current, dock } = GardenPath;
-  for (const [w,h,layout] of [[740,360,"side"],[420,420,"compact"],[320,568,"compact"],[390,844,"below"]]) {
+  for (const [w,h,layout] of [[480,320,"side"],[740,360,"side"],[420,420,"compact"],[320,568,"compact"],[390,844,"below"]]) {
     const berth = dock(w,h);
+    const leaf=GardenPath.leaf(w,h);
+    assert.ok(leaf.size>=44 && leaf.x*w+leaf.size/2<w);
+    assert.ok(leaf.y*h+leaf.size/2<berth.y*h-24);
     assert.equal(berth.layout,layout);
     assert(berth.x > .71 || berth.y > .64);
   }
@@ -546,5 +577,19 @@ for (const teach of [false,true]) {
   assert.deepEqual(Array.from(state.inlet.order), [1,2,0], "visiting does not rewrite the previous descent");
   button("inlet-exit"); click("back");
   assert.deepEqual(Array.from(state.fromInlet.order), [0,1,2]);
+}
+// An intentional choice on the map survives a detour through the cove,
+// including the second approach after turning back at the waterline.
+for (const returning of [false,true]) {
+  const {walk,state,$,click}=harness();
+  if (returning) state.waiting={covered:false};
+  walk.open(returning ? {attuned:false} : null);
+  click("map"); click($("path-grid").children[6]); click("go");
+  click("inlet");
+  for (const i of [2,0,1]) click($("isle-"+i));
+  assert.equal($("inlet-dive").textContent,"選んだ音と沈む");
+  click($("inlet-dive"));
+  click("back"); click($("inlet-dive")); click("go");
+  assert.equal(state.fromGarden.hz,741);
 }
 console.log("tidal cove smoke PASS (27 melodies, 1,458 returns, 12 rounds, silent steps, lilies, undo, cancel, dive)");

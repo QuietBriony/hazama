@@ -989,6 +989,16 @@ html:lang(en) #path-verse { line-height: 1.6; }
   content: ""; width: 1em; height: 1em; border-radius: 50%;
   box-shadow: inset -.33em -.09em var(--gold); transform: rotate(25deg);
 }
+#path-frame #path-wander {
+  position:absolute; left:4%; bottom:7%; min-height:44px; padding:0 1em; gap:.58em;
+  font-size:clamp(.83rem,3.4vw,1rem); background:#081821e8; color:#ffe8b0;
+  box-shadow:0 3px 14px #04132180; border-color:#ffe4a5ad;
+}
+#path-frame #path-wander::before {
+  width:1.55em; height:1em; background:linear-gradient(126deg,#fffcdf 53%,#ffc777 54%);
+  border-radius:0; box-shadow:none; transform:none;
+  clip-path:polygon(0 42%,27% 53%,50% 4%,73% 53%,100% 42%,77% 95%,23% 95%);
+}
 #path-inlet { color: #b6eee7; border-color: #93e2d786; background: #64ddbf0a; }
 #path-inlet::before { content: "≈"; font: 1.25em Georgia,serif; color: #9eeedf; }
 #passage[data-mode="inlet"] { overflow: hidden; }
@@ -1248,6 +1258,20 @@ html:lang(ja) #inlet-help[data-guided="true"] { word-break: keep-all; overflow-w
   border: none; padding: 0; border-radius: 50%; background: transparent; cursor: pointer;
 }
 #stroll #pond-koi button:focus-visible { outline: 3px solid #fff7b5; outline-offset: 3px; }
+#stroll #pond-aida {
+  position:absolute; transform:translate(-50%,-50%); border:0; padding:0;
+  background:none; border-radius:50%; cursor:pointer; color:#f3fac7;
+}
+#pond-aida span {
+  position:absolute; top:100%; left:50%; transform:translateX(-50%);
+  font: .8rem/1.45 var(--serif); letter-spacing:.05em; pointer-events:auto;
+  background:#051a22ad; padding:0 .42em; border-radius:1em; text-shadow:0 1px 4px #001923;
+}
+#stroll #pond-aida:focus-visible { outline:2px solid #f3fac7; }
+#stroll #pond-aida[hidden] { display:none; }
+@media (min-aspect-ratio:3/2) {
+  #pond-aida span { top:42%; left:min(92%,calc(50% + 15vw - 3.5em)); transform:none; }
+}
 #stroll #stroll-inlet {
   position: absolute; transform: translate(-50%,-24px); padding: 0; border: 0; background: none;
   display: grid; justify-items: center; cursor: pointer; color: #ffdda1;

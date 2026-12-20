@@ -324,8 +324,14 @@ for (const coarse of [false,true]) {
   assert.equal(h.timers.size,1);
   h.document.hidden=true; assert.equal(a.waterOffset(),0); h.document.hidden=false;
   a.setVolume(0); assert.equal(a.waterOffset(),0); a.setVolume(.3);
+  const crossing=a.waterOffset(), last=a.circuitState;
+  assert.equal(a.waterOffset(true),0,"the pond cannot borrow time until we arrive");
   a.setGarden(true);
   assert.equal(a.waterOffset(),0);
+  assert.equal(a.waterOffset(true),crossing,"Aida reuses the last interval");
+  assert.equal(a.circuitState,last);
+  h.document.hidden=true; assert.equal(a.waterOffset(true),0); h.document.hidden=false;
+  a.setVolume(0); assert.equal(a.waterOffset(true),0); a.setVolume(.3);
   assert.equal(h.timers.size,0);
   assert.ok(a.chime(528));
   const gardenVoice=ctx.oscillators.at(-1);
