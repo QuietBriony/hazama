@@ -85,6 +85,40 @@ for (let n=0;n<=3;n++) {
   assert.equal(h.dives, 1);
   assert.equal(h.walks, 1);
 }
+// A visit borrows the garden controls, even with the drawing surface lost.
+// Closing, using the cove and crossing the path all resume exactly once.
+for(const exit of ["close","inlet","cross"]) {
+  const h=harness(false,true,true), {walk,state,$,click}=h;
+  const tide=h.Inlet.empty(), song={hz:528,stones:[{tree:2}]};
+  Object.assign(state,{id:"B_soma",steps:6,returnPaths:2,inlet:tide,ripples:song});
+  let resumed=0;
+  assert.ok(walk.canVisit());
+  walk.open(null,()=>resumed++);
+  assert.ok(!walk.canVisit());
+  assert.equal($("path-close").textContent,"地下に戻る");
+  if(exit==="inlet"){
+    click("inlet");
+    for(const i of [2,1,0])click($("isle-"+i));
+    assert.equal(tide.seeds.length,0);
+    assert.equal($("inlet-dive").textContent,"地下に戻る");
+    click($("inlet-dive"));
+    assert.deepEqual(Array.from(state.inlet.seeds),[2,1,0]);
+  } else if(exit==="cross"){
+    click("map");click($("path-grid").children[1]);
+    assert.equal($("path-go").textContent,"帰り道に残す");
+    click("go");
+    for(let i=0;i<6;i++)click("go");
+    assert.equal($("path-go").textContent,"地下に戻る");
+    assert.ok($("path-read").hidden);
+    click("go");
+    assert.equal(state.garden.hz,285);
+  } else click("close");
+  $("path-close").onclick();
+  assert.equal(resumed,1);
+  assert.equal(h.dives+h.walks,0);
+  assert.equal(state.ripples,song);
+  assert.deepEqual([state.id,state.steps,state.returnPaths],["B_soma",6,2]);
+}
 const lines = new Set();
 for (const [i, pitch] of pitches.entries()) {
   const h = harness(), { $, click, walk, state, notes } = h;
@@ -215,6 +249,7 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
   const h = harness(false, true);
   h.walk.open();
   assert(h.$("path-wander").disabled, "the first tap already tried the canvas");
+  assert(h.$("path-wander").hidden, "do not advertise an unavailable walk");
   assert(h.$("stroll").hidden);
   assert.equal(h.$("passage").dataset.step, "0");
   assert.deepEqual(h.notes, [396], "only the bamboo chime sounds on fallback");

@@ -141,6 +141,9 @@ assert.ok(listen);
 for(const side of [0,1]){
   const { $, context, audio, document }=harness();
   const clips=[];
+  const starts=[];
+  context.Preferences.canWalk=true;
+  context.DepthWalk={startWalk:mode=>starts.push(mode)};
   Object.assign(context.window,{
     crypto:{getRandomValues:() => [side]}, setTimeout(){}, clearTimeout(){}
   });
@@ -154,6 +157,8 @@ for(const side of [0,1]){
   const a=$("listen-a"), b=$("listen-b"), reveal=$("listen-reveal");
   assert.ok($("listening").open && reveal.disabled && !clips.length);
   assert.ok(a.small.hidden && b.small.hidden && $("listen-answer").hidden);
+  const choices=[$("listen-walk-a"),$("listen-walk-b")];
+  assert.ok($("listen-walk").hidden && choices.every(b=>b.disabled && !b.textContent));
   a.click();
   document.hidden=true;document.emit("visibilitychange");document.hidden=false;
   b.click();clips[0].end(true);clips[1].end(true);
@@ -164,6 +169,9 @@ for(const side of [0,1]){
   reveal.click();
   assert.equal([a,b][side].small.textContent,"ハエの回路");
   assert.equal([a,b][1-side].small.textContent,"固定");
+  assert.ok(!$("listen-walk").hidden && choices.every(b=>!b.disabled));
+  assert.ok(choices[side].textContent.includes("ゆらぎ"));
+  assert.ok(choices[1-side].textContent.includes("固定"));
   reveal.click();
   assert.ok(reveal.disabled && a.small.hidden && b.small.hidden && $("listen-answer").hidden);
   $("listen-close").click();
@@ -178,5 +186,15 @@ for(const side of [0,1]){
   $("listen-close").click();
   $("settings-gate").click();$("settings-dialog").close();
   assert.ok(!$("listening").open,"only return from settings once");
+  $("listen-gate").click();
+  a.click(); clips.at(-1).end(true);
+  b.click(); clips.at(-1).end(true);
+  reveal.click();
+  a.click(); choices[0].click();
+  assert.deepEqual(starts,[],"wait until playback stops");
+  clips.at(-1).end(true);
+  choices[0].click(); choices[1].click();
+  assert.ok(!$("listening").open);
+  assert.deepEqual(starts,[side===0?"fly":"fixed"]);
 }
 console.log("reading-settings smoke PASS (reading focus, bounds, modal focus, silent blind pairs, volume/mute sync, reduced motion)");

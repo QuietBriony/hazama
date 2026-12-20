@@ -310,6 +310,31 @@ for (const coarse of [false,true]) {
   const ctx=h.contexts.at(-1);
   assert.deepEqual(calls(ctx.oscillators.slice(-2)),[["sine",264,20,1700],["triangle",132,580,1700]]);
   assert.equal(a.on,true,"the audition cannot replace the game");
+  assert.equal(a.waterOffset(),0,"wait for the first live frame");
+  const [pulse]=h.timers.values(), readings=new Set();
+  assert.equal(pulse.delay,100);
+  for(let i=0;i<50;i++){
+    pulse.callback();
+    const frame=a.circuitState, shift=a.waterOffset();
+    assert.equal(a.circuitState,frame,"listening does not advance the circuit");
+    assert.ok(Math.abs(shift)<=.08);
+    readings.add(shift);
+  }
+  assert.ok(readings.size>1);
+  assert.equal(h.timers.size,1);
+  h.document.hidden=true; assert.equal(a.waterOffset(),0); h.document.hidden=false;
+  a.setVolume(0); assert.equal(a.waterOffset(),0); a.setVolume(.3);
+  a.setGarden(true);
+  assert.equal(a.waterOffset(),0);
+  assert.equal(h.timers.size,0);
+  assert.ok(a.chime(528));
+  const gardenVoice=ctx.oscillators.at(-1);
+  a.setGarden(false,true);
+  assert.equal(gardenVoice.stopAt,ctx.currentTime+.035,"fade the garden on return");
+  gardenVoice.onended();
+  assert.equal(a.transientCount,0);
+  assert.equal(h.timers.size,1);
+  a.setCircuitEnabled(false); assert.equal(a.waterOffset(),0);
   a.dispose();
 }
 {
