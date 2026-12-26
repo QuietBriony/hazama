@@ -2464,7 +2464,7 @@ body.on-shore .hz-page { --head:calc(max(env(safe-area-inset-top),10px) + 88px);
   width:34px; height:34px; padding:6px; box-sizing:border-box; border:1px solid currentColor; border-radius:17px 17px 5px 5px;
   fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; background:#0a1c30b8;
 }
-.hz-gates small { display:block; color:#93abb9; font:calc(.68rem * var(--ui))/1.35 var(--sans); letter-spacing:0; }
+.hz-gates small { display:block; color:#93abb9; font:calc(.68rem * var(--ui))/1.35 var(--sans); letter-spacing:0; text-wrap:balance; word-break:auto-phrase; }
 .hz-gates [data-gate="tonight"] { color:#ffe2a6; }
 .hz-gates [data-gate="tonight"] svg { color:#2a1c22; border-color:#fff1c4; background:var(--honey); box-shadow:0 0 18px #ffc4678c; }
 .hz-gates [data-gate="tonight"] small { color:#ffd48d; }

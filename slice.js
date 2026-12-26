@@ -1870,7 +1870,7 @@
   const FIRST_LIGHT = "認識が、ひとつ灯った。六つ灯せば、夜の終わりに、いちばん深い「核の外周」まで行ける。";
   let attuneGlossed = (() => { try { return localStorage.getItem(ATTUNE_GLOSS_KEY) === "1"; } catch (e) { return false; } })();
   function attuneGlossHint() {
-    if (attuneGlossed || Preferences.walk || state.id === "zero" || Math.round(state.attunement || 0) !== 1) return;   // 認識が初めて灯った時だけ・一度きり
+    if (attuneGlossed || Preferences.walk || waysTold !== FIRST_LIGHT || Math.round(state.attunement || 0) !== 1) return;   // 認識が初めて灯った時だけ・一度きり。前の夜から持ってきた灯りでは言わない
     attuneGlossed = true;
     try { localStorage.setItem(ATTUNE_GLOSS_KEY, "1"); } catch (e) {}
     const p = document.createElement("p");
@@ -11187,8 +11187,8 @@
     if (gateNote) gateNote.textContent = "どこから入っても、途中で行き来できます。\n音は、いつでも消せます。";
     gateEl.setAttribute("aria-busy", "false");
     gb.disabled = false;
+    setupLanguage();      // E90: 言葉が先。#listen で開いたときは、次の行がもうボタンの文字を描く
     setupListening();
-    setupLanguage();
     registerSlicePWA();   // E90: 保存は入口が開いてから。英語や部屋の文と、細い回線を取り合わない
   }).catch((e) => {
     registerSlicePWA();

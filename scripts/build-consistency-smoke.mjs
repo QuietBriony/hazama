@@ -110,7 +110,7 @@ assert(!takeoverBody.includes("startRuntime"), "E35 old-controller navigation mu
 assert(!/<script\s+[^>]*src=["']slice\.js\?v=/i.test(html), "E33 runtime must wait for SW takeover instead of direct script load");
 has(js, 'gateEl.setAttribute("inert", "")', "E33 departed gate inert state");
 has(js, 'gateEl.setAttribute("aria-hidden", "true")', "E33 departed gate accessibility state");
-// E33/E34/E90: 起動の最後のひと続きを実走する。入口は、押した時の受け手が付いてから開く。本文が届かなければ再試行へ渡す
+// E33/E34/E90: 起動の最後のひと続きを実走する。入口は、押した時の受け手が付いてから開く。言葉は、聴き比べが文字を描く前に決まる。本文が届かなければ再試行へ渡す
 //   （知らせは入口の一行だけ＝本文の側では繰り返さない）。英語を待つ間と、英語だけが届かない時は entry-visual が見る。
 {
   const source = (js.match(/\n  Promise\.all\(\[loadData\(\)[\s\S]*?\n  \}\);\n/) || [""])[0];
@@ -120,13 +120,13 @@ has(js, 'gateEl.setAttribute("aria-hidden", "true")', "E33 departed gate accessi
     await vm.runInNewContext(source, {
       $: (id) => (id === "gate-enter" ? button : id === "gate-note" ? { classList: { add() {} } } : id === "scene" ? told.push("本文") && {} : null),
       loadData: async () => { if (!story) throw new Error("offline"); }, English: { wanted: false }, enter, Spiral: { load: () => false }, applyCycleSkin() {}, Glitch: { update() {}, start() {} },
-      DepthWalk: null, Passage: null, gateEl: { setAttribute() {} }, setupListening() {}, setupLanguage() { told.push("言葉"); }, registerSlicePWA() { told.push("控え"); },
+      DepthWalk: null, Passage: null, gateEl: { setAttribute() {} }, setupListening() { told.push("聴き比べ"); }, setupLanguage() { told.push("言葉"); }, registerSlicePWA() { told.push("控え"); },
       console: { warn: (_, e) => { if (e.message !== "offline") told.push(e.message); } }, window: boot ? { __hazamaArmRetry: (words) => { told.push(words.split("。")[0]); } } : {}
     });
     return told.join(" ");
   };
   for (const [name, story, boot, expected] of [
-    ["E33 the gate opens only once it is wired", true, true, "受け手 開く 言葉 控え"],
+    ["E33 the gate opens only once it is wired", true, true, "受け手 開く 言葉 聴き比べ 控え"],
     ["E34 a failed depth load hands over to retry", false, true, "控え 深度データを読み込めません"],
     ["E34 without the boot helper the gate itself reloads", false, false, "控え 開く 読み直し"]
   ]) { const told = await open(story, boot); assert(told === expected, `${name}: ${told}`); }

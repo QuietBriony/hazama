@@ -337,6 +337,13 @@ for (const covered of [false, true]) {
   };
   assert.deepEqual([told("戻り道が、一本だけ消えた。"), told(""), told(first)], ["戻り道が、一本だけ消えた。", "", ""]);
   h.context.Preferences.walk = {}; assert.equal(told("戻り道が、一本だけ消えた。"), "");
+  // The note of the first light belongs to a light that has just come on, once; not to one brought along from the night before.
+  const gloss = source.match(/  const ATTUNE_GLOSS_KEY[\s\S]*?\n  function attuneGlossHint\(\) \{[\s\S]*?\n  \}/)[0], notes = (news) => {
+    const page = harness(true); page.context.news = news; page.context.state.attunement = 1;
+    vm.runInContext("waysTold = news; (() => {" + gloss + "\nattuneGlossHint(); attuneGlossHint(); })()", page.context);
+    return page.choicesEl.children.length;
+  };
+  assert.deepEqual([notes(first), notes("")], [1, 0]);
 }
 
 // Use the shipped fragments to exercise both mirrors with an older spiral (E90: Q asks about tonight, like Z).
