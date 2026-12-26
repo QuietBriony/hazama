@@ -1,67 +1,49 @@
-# E43 — English Body-path trial
+# 英語版を読んでもらう手順
 
-2026-09-05。日英の試遊を並行して進めるための、小さな翻訳試作。
-翻訳の自然さ・面白さ・需要の人間による検証は未完了。Steam向け完成版ではない。
+E43（2026-09-05）で身体の道の14部屋から始め、E90 で全部の部屋と画面の文を英語にした。
+**英語を母語とする人は、まだ一人も読んでいない。** 訳が自然か、面白さが伝わるかは分かっていない。
 
-E44でも本文の翻訳範囲は同じ。追加したReading focusと忘却の確認画面は英訳済み。
-Reading focusは明瞭な文字/操作と静かな背景を選ぶ表示設定で、文字送り・音・記憶・進行を変えない。
-Forget everythingは確認を開くだけ。Keep my memories/Escで取り消し、Erase memories and start anewで初めて消去する。
+## いまの範囲
 
-## 対象と非対象
+- 72の部屋、選択肢、返事、二夜目からの言い換え、結末、記録、庭と地下の案内、設定、「画像で残す」の絵と共有文。
+- 表紙の下の `Language / 言語` で切り替える。日本語を使わないブラウザでは、最初から英語で開く。
+- 英語の文（`locales/en.json`）は、英語を選んだときに読み込む。読み込めなければ日本語のまま遊べる。
+- 言語を変えても、進み方、鍵の条件、認識の増減、記録は変わらない。開き直すと、また最初の決まりで選ばれる。
+- 紹介ページ（`lp.html`）と、日本語の試遊案内は日本語のまま。
 
-- 表紙で `Language / 言語 → English (trial)` を選び、`Descend` で開始する。
-- 初回の `zero → A → B_soma → D_soma → F_soma → J_soma → N_soma → S_soma → V_soma → Y_soma → Z → Omega → reborn`、
-  入口で一度ためらう `zero_hold`、浮上/Ωの終端を英訳した。全体72ノード中、本文カタログは14ノード。
-- 設定・通常/鍵/エコー/終端の操作、結末の記録、正答と誤答を含む全29エコー断片も対象。
-- 未翻訳の道と本文は案内を出し、日本語のまま読める。選択肢の削除・ロック条件・認識の増減は変更しない。
-- 周回の言い換え/他の幹/寄り道/無限深度には未訳が残る。共有カード画像と共有文も日本語のまま。
-  画像保存ボタンにもJapaneseと明示。装飾画像の文字やストア向け説明を全英語対応と扱わない。
-- 言語は開始前に選び、再読み込みで日本語へ戻す。言語切替自体は記憶を書かず、再読み込みで記憶も消さない。
-  初回用には別のテスト用ブラウザプロフィールを使う。既存の個人記憶を消して準備しない。
+## 訳の決めごと
 
-## 翻訳の基準
+| 日本語 | 英語 | 理由 |
+|---|---|---|
+| 認識 | attunement | 深く受け取ることで育つ。知識の量ではない |
+| 戻り道 | ways back | 残りの本数と、減ることを選ぶ前に見せる |
+| 核 ／ 外殻 | core ／ shell | 別のもの。同じ語にしない |
+| 観測者 | observer | |
+| 構造・身体・流れ・崩壊・並行 | Structure・Body・Flow・Collapse・Parallel | |
+| 水門（五つの道の入口） ／ 門 | sluice ／ gate | |
+| 六つの認識を手放す | let go of six lights | 賭けや勝ち負けの語は使わない |
+| 地の文と選択肢の語り手 | I | 日本語の「私」。押すのは遊ぶ人だが、選ぶのは語り手 |
+| 引用符の中の声 | you | 語り手に向けて話している |
+| 案内と設定の文 | you | 遊ぶ人に向けて話している |
 
-| 原語 | この試作での基準 |
-|---|---|
-| 認識 | attunement（深く受け取ることで育つ状態） |
-| 核 / 外殻 | core / outer shell（同じものに訳さない） |
-| 戻り道 | ways back（残数と喪失を選択前に示す） |
-| 身体 / 構造の道 | Body / Structure path |
-| 周回 / 観測者 | cycle / observer |
-| n / cold | 読者に向けた地の文 / 乾いた現象の記述 |
-| self / voice | 内側の一人称 / 引用符付きの声 |
+見出しは日本語の文そのもの。日本語を直したら訳も直す。画面に出る文に訳がないと `reading-locale-smoke` が落ちる。
 
-本文キーは日本語の原文そのもの。原文が変われば旧訳を無条件に再利用せずfallbackする。
-対象ノードの訳抜け、エコーの正答だけが訳される漏洩、原文/進行への書込みはsmokeで検出する。
-英語の文字増加だけで待ちが伸びないよう、段落の文字送りは原文相当時間を上限にする。
-この時間が心地よいかは実プレイで判断し、必要なら全文表示を使える。
+## 頼む
 
-## 人に頼む試遊
+渡すのは[英語の案内](invite-en.md)だけ。依頼と返答の扱いは[最初の試遊ラウンド](first-round.md)と同じ。
+ふだん英語で物語のゲームを遊ぶ人がよい。日本語の自由な試遊の結果とは混ぜない。
 
-日本語版の自由な初見テストは[E41手順](steam-demo-candidate-e41.md)を継続する。
-英語版はまず英語で普段ノベル/探索ゲームを読む人に、訳の品質と読解を見てもらう。
-以下は翻訳対象の範囲を指定するテストなので、自由な経路選択や販売需要の証拠とは区別する。
-相手の了承の範囲だけ記録する。録画・募集・連絡・自動収集・外部送信は未実施。
+案内の3問のあと、必要なときだけ足す。
 
-参加者には[短い英語案内](invite-en.md)を渡す（送信はしていない）。
-公開ゲームへのリンク、実際の選択肢ラベル、終了後の3問を一つにまとめてある。
-依頼と返答の扱いは[最初の試遊ラウンド](first-round.md)を使う。
-以下は実施側が必要に応じて追加する質問で、すべてを参加者の必須回答にはしない。
+1. Which sentence felt unnatural, unclear or too abstract? What did you think it meant?
+2. Could you tell the inner voice from the voice addressing you?
+3. Did the mirror’s question feel fair? Did you recognize something you had actually seen?
+4. Did the ending feel chosen, earned or imposed?
 
-終わった後に聞くこと:
-
-1. What did you think you were doing, and what changed because of your choices?
-2. Which sentence felt unnatural, unclear or too abstract? What did you think it meant?
-3. Could you tell the inner voice from the voice addressing you?
-4. Did the memory question feel fair? Did you recognize a scene you had actually read?
-5. Did the ending feel chosen, earned or imposed? Would you try another path without being asked?
-6. Did the text reveal add atmosphere, or make you wait? Where did you use Reveal all text?
-
-記録は匿名ID/言語/端末/build/到達点/問題の文/受け取った意味/中断理由に絞る。
-数値の一致は動作検証であって、訳の採否・面白さの合格ではない。
+控えるのは、匿名ID・端末・版・着いた所・気になった文・受け取った意味・やめた理由だけ。
 
 ## 次の判断
 
-声が混ざる/選択の意味が伝わらない/門が不公平と受け取られるなら、全文拡張の前に対象箇所を直す。
-初回の反応と英語表現が整ってから、構造の道→寄り道/周回変奏→他の幹/無限深度/共有へ対象を広げる。
-英語ストア説明や「英語対応」の公開表記は、実際に対応する製品範囲と揃える別工程。
+- 声が混ざる、選択の意味が取れない、鏡の門が不公平に見える：その文を直してから、次の人に頼む。
+- 読めるが硬い：場面を一つ選び、読んだ人の言葉を手がかりに書き直して比べる。
+- 「英語対応」と店や紹介に書くのは、母語の人の読みが済んでから。

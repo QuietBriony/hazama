@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Hazama 狭間 — 月の庭と水の都</title>
   <meta name="description" content="月の石橋から池をのぞくと、水の都へ続く道がある。門を選び、地下で拾った音を庭に持ち帰る小さな探索ゲーム。" />
-  <meta name="theme-color" content="#04060b" />
+  <meta name="theme-color" content="#071c30" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <!-- リンク共有プレビュー（OG / Twitter）。絶対URL＝本番 Pages を指す。 -->
   <meta property="og:type" content="website" />
@@ -15,119 +15,157 @@
   <meta property="og:image" content="https://quietbriony.github.io/hazama/assets/og-card.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="奈落の縁に立つフードの人影と、遠くの小さなランタンの灯" />
+  <meta property="og:image:alt" content="赤い頭巾の旅人が、月の昇る水の都で、灯のともる二つの門を見上げている" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Hazama 狭間 — 月の庭と水の都" />
   <meta name="twitter:description" content="月の石橋から池をのぞくと、水の都へ続く道がある。門を選び、地下で拾った音を庭に持ち帰る小さな探索ゲーム。" />
   <meta name="twitter:image" content="https://quietbriony.github.io/hazama/assets/og-card.jpg" />
-  <meta name="twitter:image:alt" content="奈落の縁に立つフードの人影と、遠くの小さなランタンの灯" />
+  <meta name="twitter:image:alt" content="赤い頭巾の旅人が、月の昇る水の都で、灯のともる二つの門を見上げている" />
   <style>
     :root {
-      --bg: #04060b; --ink: #c8d2dc; --ink-dim: #9daebb; --ink-faint: #8496a8;
-      --accent: #7fb6c4; --warn: #c46b5a; --line: rgba(127,182,196,0.22);
-      --core: 159,208,219;            /* 核グロー（EdgeCard と同色） */
+      --ink: #f1ebda; --ink-dim: #c3d3da; --ink-faint: #9db3c0; --gold: #ffda93; --line: #8bcad859;
+      --honey: linear-gradient(159deg,#ffefc0,#ffdc95 55%,#e8ac62);
+      --serif: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", Georgia, serif;
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; min-height: 100%; }
+    html { background: #04101e; scrollbar-width: thin; scrollbar-color: #7fb6c466 transparent; }
     body {
-      background: var(--bg); color: var(--ink);
-      font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
-      -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-      line-height: 1.85; letter-spacing: 0.02em;
-      min-height: 100svh; display: flex; flex-direction: column;
-      position: relative; overflow-x: hidden;
+      margin: 0; min-height: 100svh; color: var(--ink);
+      background: radial-gradient(120% 620px at 50% 0, #15506a 0%, #0c2c46 46%, #071c3000 100%), #04101e;
+      font: 1rem/1.9 var(--serif); letter-spacing: .04em;
+      -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
     }
-    /* 奈落のドーム：上端がわずかに醒め、下へ漆黒へ沈む。 */
-    .bg {
-      position: fixed; inset: 0; z-index: 0; pointer-events: none;
-      background:
-        radial-gradient(150% 95% at 50% -12%, #0a131d 0%, #060c15 34%, #03060e 68%, #010206 100%);
-    }
-    /* 底からの核の光（ごく薄く）。 */
-    .bg::after {
-      content: ""; position: absolute; inset: 0;
-      background: radial-gradient(120% 60% at 50% 118%, rgba(var(--core), 0.16) 0%, rgba(var(--core), 0.05) 32%, transparent 60%);
-    }
-    /* スキャンライン＋ヴィネット（硬い乾いた地）。 */
-    .scan {
-      position: fixed; inset: 0; z-index: 1; pointer-events: none; mix-blend-mode: overlay; opacity: 0.5;
-      background: repeating-linear-gradient(to bottom, rgba(127,182,196,0.05) 0 1px, transparent 1px 3px);
-    }
-    .vig {
-      position: fixed; inset: 0; z-index: 1; pointer-events: none;
-      box-shadow: inset 0 0 220px 40px rgba(0,0,0,0.7);
-    }
+    ::selection { background: #ffdc9559; }
     main {
-      position: relative; z-index: 2;
-      flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
-      width: 100%; max-width: 680px; margin: 0 auto; padding: clamp(3rem, 10svh, 8rem) 20px 1.4rem;
-      text-align: center;
+      display: grid; justify-items: center; text-align: center; width: min(100%, 29rem); margin: 0 auto;
+      padding: max(22px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
     }
+    .moon { display: block; margin: 0 auto 6px; width: min(74%, 300px); height: auto; }
+    /* E90: 表紙の .hz-gate-title と同じ題字。 */
     .mark {
-      font-weight: 600; letter-spacing: 0.42em; text-indent: 0.42em;
-      font-size: clamp(2.5rem, 11vw, 4.6rem); color: var(--ink);
-      margin: 0; line-height: 1.1;
-      text-shadow: 0 0 26px rgba(var(--core), 0.18);
+      margin: 0; padding-left: .15em; color: #fff4da;
+      font: 400 clamp(2.5rem, 12.4vw, 4rem)/1.06 "Times New Roman", Times, serif; letter-spacing: .15em;
     }
-    .kanji { display: block; font-size: 0.42em; letter-spacing: 0.5em; text-indent: 0.5em; color: var(--accent); margin-top: 0.7em; opacity: 0.9; }
-    .tag { color: var(--ink); font-size: clamp(1rem, 3.6vw, 1.16rem); margin: 1.8em 0 0; letter-spacing: 0.04em; }
-    .lede { margin: 2.4em 0 0; max-width: 34em; text-wrap: pretty; }
-    .lede p { margin: 0 0 1.1em; color: #aeb9c4; font-size: clamp(0.94rem, 3.4vw, 1.02rem); }
-    .lede span { display: inline-block; }
-    .listen { display: inline-flex; align-items: center; min-height: 48px; margin-top: 0.55em; color: var(--accent); text-underline-offset: 0.36em; }
-    .listen:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    @supports (background-clip: text) or (-webkit-background-clip: text) {
+      .mark {
+        background: linear-gradient(172deg,#ffdfad 0%,#fffef0 42%,#fff5dc 58%,#d6af79 90%);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+        filter: drop-shadow(0 2px 5px #01111d);
+      }
+    }
+    .kanji { margin: .45em 0 0; color: #f9d89f; font-size: .95rem; line-height: 1.5; letter-spacing: .18em; }
+    .tag { margin: .35em 0 0; font-size: clamp(1.15rem, 5vw, 1.4rem); line-height: 1.6; letter-spacing: .1em; }
+    .views { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; margin: 16px 0 0; }
+    figure { margin: 0; }
+    .views img {
+      display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px;
+      background: #0b2438; box-shadow: 0 8px 26px #010a1499;
+    }
+    .views figure:first-child img { border-color: #eec7808c; }
+    figcaption { margin-top: 8px; color: var(--ink-dim); font-size: .86rem; line-height: 1.55; letter-spacing: .02em; }
+    figcaption b { display: block; color: #a3ede3; font-weight: 500; font-size: 1rem; letter-spacing: .1em; }
+    .views figure:first-child b { color: var(--gold); }
+    figcaption span, .lede span { display: inline-block; }
+    .go { display: grid; justify-items: center; }
     .enter {
-      display: inline-block; margin: 1.7em 0 0; padding: 0.95em 2.8em;
-      color: var(--ink); text-decoration: none; font-size: 1.06rem; letter-spacing: 0.2em; text-indent: 0.2em;
-      border: 1px solid rgba(var(--core), 0.42); border-radius: 2px; background: rgba(127,182,196,0.04);
-      transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease; position: relative;
+      display: inline-flex; align-items: center; justify-content: center; min-height: 54px; min-width: 232px; margin-top: 18px;
+      padding: 8px 30px; color: #322218; background: var(--honey); border: 1px solid #fff3bf; border-radius: 6px;
+      box-shadow: inset 0 1px 0 #fffbe6, 0 5px 20px #ffc4674d;
+      font-size: 1.15rem; font-weight: 600; letter-spacing: .14em; text-decoration: none;
     }
-    .enter:hover, .enter:focus-visible {
-      background: rgba(127,182,196,0.10); border-color: rgba(var(--core), 0.7);
-      box-shadow: 0 0 34px rgba(var(--core), 0.22); outline: none;
+    .enter:hover { background: #ffe7ba; }
+    .listen { display: inline-flex; align-items: center; min-height: 48px; margin-top: 4px; color: #a9e0df; font-size: .95rem; text-underline-offset: .36em; }
+    .enter:focus-visible, .listen:focus-visible { outline: 2px solid #ffe3a5; outline-offset: 3px; }
+    .lede { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+    .lede p { margin: 0 0 .9em; text-wrap: pretty; }
+    .lede .sub { color: var(--ink-dim); font-size: .9rem; }
+    footer { padding: 6px 20px max(26px, env(safe-area-inset-bottom)); text-align: center; color: var(--ink-faint); font-size: .82rem; line-height: 1.7; letter-spacing: .02em; }
+    footer p { margin: 0; }
+    /* 横長では、題と入口を左、絵を右に。 */
+    @media (min-width: 640px) and (orientation: landscape) {
+      main {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: auto auto; column-gap: clamp(24px, 4vw, 72px);
+        width: min(100%, 66rem); padding-top: max(clamp(14px, 8svh, 84px), env(safe-area-inset-top));
+      }
+      .head { grid-area: 1/1; align-self: end; width: 100%; }
+      .go { grid-area: 2/1; }
+      .views { grid-area: 1/2/3/3; margin: 0; align-self: center; gap: clamp(12px, 1.6vw, 20px); }
+      .lede { grid-column: 1/-1; width: 100%; margin-top: clamp(16px, 5svh, 44px); }
     }
-    .enter:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-    .sub { margin: 1em 0 0; color: var(--ink-dim); font-size: 0.88rem; letter-spacing: 0.04em; }
-    footer { position: relative; z-index: 2; text-align: center; color: var(--ink-faint); font-size: 0.8rem; padding: 0 16px max(2rem, env(safe-area-inset-bottom)); }
-    @media (max-height: 420px) and (orientation: landscape) {
-      main { padding-top: max(18px, env(safe-area-inset-top)); }
-      .mark { font-size: 2.25rem; }
-      .tag, .enter { margin-top: 0.8rem; }
-      .listen { margin-top: 0.2rem; }
+    @media (min-width: 640px) and (min-height: 640px) {
+      html { font-size: clamp(17px, 1.35vw, 23px); }
+      .moon { width: 16rem; }
+      .mark { font-size: 4rem; }
     }
-    /* E24 — GUI 品質（既定の見えは不変・追加のみ）: 細い palette スクロールバー・タップ発光除去・
-       選択色 palette・prefers-contrast の利用者にだけ muted を WCAG へ引き上げ。 */
-    html { scrollbar-width: thin; scrollbar-color: rgba(127,182,196,0.28) transparent; }
-    ::-webkit-scrollbar { width: 8px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(127,182,196,0.22); border-radius: 4px; }
-    .enter { -webkit-tap-highlight-color: transparent; }
-    ::selection { background: rgba(127,182,196,0.30); color: var(--ink); }
-    @media (prefers-contrast: more) {
-      :root { --ink-dim: #d1dee7; --ink-faint: #b7cbd5; --line: rgba(127,182,196,0.44); }
+    @media (max-width: 350px) { figcaption { font-size: .76rem; } .moon { width: 60%; } }
+    @media (max-height: 480px) and (orientation: landscape) {
+      .moon { width: 176px; margin-bottom: 2px; }
+      .mark { font-size: 2.7rem; }
+      .views { width: auto; grid-template-columns: repeat(2, min(100%, 45svh)); justify-content: center; }
+      .enter { margin-top: 10px; min-height: 48px; }
+      figcaption { font-size: .78rem; line-height: 1.45; margin-top: 5px; }
     }
+    @media (prefers-contrast: more) { :root { --ink-dim: #e6eff3; --ink-faint: #d1dee7; --line: #a9e0df; } }
   </style>
 </head>
 <body>
-  <div class="bg" aria-hidden="true"></div>
-  <div class="scan" aria-hidden="true"></div>
-  <div class="vig" aria-hidden="true"></div>
-
   <main>
-    <h1 class="mark">Hazama<span class="kanji">狭間（あわい）</span></h1>
-    <p class="tag">池の下に、街がある。</p>
-    <a class="enter" href="./">遊び始める</a>
-    <a class="listen" href="./#listen">音を聴き比べる</a>
+    <div class="head">
+    <svg class="moon" aria-hidden="true" viewBox="0 0 320 100" fill="none">
+      <defs>
+        <linearGradient id="gate-gold" x2="0" y2="1">
+          <stop stop-color="#fff9da"/><stop offset=".62" stop-color="#ffdf9e"/><stop offset="1" stop-color="#cb874d"/>
+        </linearGradient>
+        <linearGradient id="gate-water">
+          <stop stop-color="#86d3d2" stop-opacity="0"/><stop offset=".5" stop-color="#ffe3a5"/>
+          <stop offset="1" stop-color="#86d3d2" stop-opacity="0"/>
+        </linearGradient>
+        <radialGradient id="gate-halo">
+          <stop stop-color="#ffcd86" stop-opacity=".26"/><stop offset="1" stop-color="#fdb36a" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <circle cx="160" cy="50" r="49" fill="url(#gate-halo)"/>
+      <g stroke="url(#gate-gold)">
+        <path opacity=".6" d="M123 70a42 42 0 1 1 74 0M119 67a45 45 0 0 1 14-55M201 67a45 45 0 0 0-14-55"/>
+        <path opacity=".63" d="M128 47a32 32 0 0 1 64 0" stroke-dasharray="1 4"/>
+        <path d="m160 2 3 6-3 6-3-6zM118 40l4 5-4 5-4-5zM202 40l4 5-4 5-4-5z"/>
+      </g>
+      <path fill="url(#gate-gold)" d="M136 40a24 24 0 0 0 48 0c-6 22-42 22-48 0ZM160 18c1 17 2 21 14 23-12 2-13 4-14 14-1-10-2-12-14-14 12-2 13-6 14-23Z"/>
+      <path stroke="url(#gate-water)" d="M0 70h320M81 75h158M120 81h80M138 87h44M148 94h24"/>
+      <path fill="#ffe2a8" d="m96 39 1.5 7L104 48l-6.5 1.7L96 57l-1.5-7.3L88 48l6.5-2zm128 0 1.5 7L232 48l-6.5 1.7L224 57l-1.5-7.3L216 48l6.5-2zM155 71h10l-5 14z"/>
+      <g fill="#ffdf9c"><circle cx="78" cy="62" r="1.1"/><circle cx="109" cy="26" r="1.3"/><circle cx="211" cy="26" r="1.3"/><circle cx="242" cy="62" r="1.1"/></g>
+    </svg>
+      <h1 class="mark">HAZAMA</h1>
+      <p class="kanji">狭間（あわい）</p>
+      <p class="tag">池の下に、街がある。</p>
+    </div>
+    <div class="views">
+      <figure>
+        <img src="assets/lp-garden.webp" width="540" height="720" alt="月の昇る夕暮れの庭。石橋の前で、緑の精霊Aidaが待っている" />
+        <figcaption><b>月の庭</b><span>小さな精霊Aidaと、</span><span>石橋を渡る</span></figcaption>
+      </figure>
+      <figure>
+        <img src="assets/lp-gates.webp" width="540" height="720" alt="地下の水の都。灯を持つ赤い頭巾の旅人の前に、門が二つある" />
+        <figcaption><b>水の都</b><span>赤い頭巾の旅人が、</span><span>門を選ぶ</span></figcaption>
+      </figure>
+    </div>
+    <div class="go">
+      <a class="enter" href="./">遊び始める</a>
+      <a class="listen" href="./#listen">音を聴き比べる</a>
+    </div>
 
     <div class="lede">
-      <p><span>「庭から歩く」で月の石橋へ。</span><span>橋の真ん中で、池をのぞいてみよう。</span></p>
+      <p><span>月の石橋の真ん中で、</span><span>池をのぞいてみよう。</span></p>
       <p><span>地下の街では、気になる門をひとつ。</span><br>
          <span>くぐる前なら、引き返せる。</span></p>
       <p><span>水底の音をひろって庭に帰ると、</span><span>ひろった順に池がこたえる。</span></p>
+      <p class="sub">地下から始めても、物語を読んでも。<br>音を消しても遊べます。</p>
     </div>
-    <p class="sub">地下から始めても、物語を読んでも。<br>音を消しても遊べます。</p>
   </main>
 
-  <footer>スマホとパソコンのブラウザで遊べます</footer>
+  <footer>
+    <p>スマホとパソコンのブラウザで遊べます</p>
+    <p lang="en">A moonlit garden, and a city under its pond. It opens in English if your browser is not set to Japanese.</p>
+  </footer>
 </body>
 </html>

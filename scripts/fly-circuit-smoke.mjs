@@ -109,13 +109,17 @@ for (const options of [{}, { coarse: true }, { reduced: true }]) {
 
 const story = JSON.parse(readFileSync(new URL("../depths-shell.json", import.meta.url), "utf8"));
 const storyText = JSON.stringify(story);
-assert.ok(storyText.includes("体観、波観、思観、財観、創観、観察者観、空観、円観"));
+// E90: the eight are no longer listed in the story. A child scratched them into the cup: seven letters, and 円 as a bare circle.
+const views = [...source.matchAll(/^    \{ k: "(.)", p: \[/gm)].map(view => view[1]);
+assert.equal(views.join(""), "体波思財創観空円層", "the eight views, then the layer that watches them");
 assert.ok(!storyText.includes("観察観、空観、Void観"), "game names agree with A and the mandala edition, not the market edition");
-assert.ok(story.nodes.Y_reso.lines[0].t.includes("観察者観、空観、円観"), "the cup inscription uses the game’s eight names");
+const cup = story.nodes.Y_reso.lines[0].t;
+assert.ok(cup.includes(views.slice(0, 7).join("、") + "。") && cup.includes("ただの丸"), "the cup inscription uses the game’s eight names");
 const credits = readFileSync(new URL("../docs/FLY-CIRCUIT-CREDITS.md", import.meta.url), "utf8");
 assert.ok(credits.includes(projection.sourceSha256) && credits.includes("CC BY 4.0") && credits.includes("not equivalent"));
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-assert.ok(html.includes('id="settings-circuit"') && html.includes("docs/FLY-CIRCUIT-CREDITS.md"));
+const settings = html.match(/<dialog id="settings-dialog"[\s\S]*?<\/dialog>/)?.[0] || "";
+for (const part of ['id="settings-circuit"', "docs/FLY-CIRCUIT-CREDITS.md", 'id="listen-gate"']) assert.ok(settings.includes(part), `the settings hold ${part}`);
 const fingerprint = createHash("sha256").update(JSON.stringify(projection)).digest("hex");
 assert.equal(fingerprint, "0618734f45fc7564bdbe88856d7716292351bed24ae86fc6186dceeb5625f669", "reviewed projection provenance and coefficients stay pinned");
 console.log(`fly-circuit smoke PASS (10 groups, provenance ${fingerprint.slice(0, 12)}, 1h/${Math.round(cpuMs)}ms CPU, ablation ${ablation.toFixed(5)}, cue delta ${stimulusDifference.toFixed(5)}, bounds/bypass/mute/lifecycle/eight-view names)`);

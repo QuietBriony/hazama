@@ -1,3 +1,4 @@
+旧実装の記録。現行の説明ではない。
 # Hazama Playtest Slices v0
 
 ## Current Goal

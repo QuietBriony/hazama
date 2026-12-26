@@ -1,3 +1,4 @@
+旧実装の記録。現行の説明ではない。
 # INTEGRATION.md — Hazama 統合プラン（slice → 本体エンジン畳み込み）
 
 Claude のプレビュー成果（`slice/`）を、Codex が作った本番ゲームエンジン
@@ -5,7 +6,7 @@ Claude のプレビュー成果（`slice/`）を、Codex が作った本番ゲ�
 **本番候補**を作るための実行設計。M2-spine §5.5「コアへ畳み込む手順」を、実コードの
 制約に当てて具体化したもの。
 
-> 上位文脈: [M2-spine.md](M2-spine.md)（背骨・棚卸し・maps_to）／[../AGENTS.md](../AGENTS.md)（技術契約）。
+> 上位文脈: [M2-spine.md](../M2-spine.md)（背骨・棚卸し・maps_to）／[../AGENTS.md](../../AGENTS.md)（技術契約）。
 
 ---
 

@@ -1,3 +1,4 @@
+旧実装の記録。現行の説明ではない。
 # HZ-BL-003 Gate Run Balance Decision Rubric
 
 Use this after HZ-BL-002 human playtest notes decide whether Gate Run balance tuning is justified.

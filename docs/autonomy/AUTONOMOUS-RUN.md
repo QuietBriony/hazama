@@ -17,7 +17,7 @@ Claude / Codex / 人間の誰が回しても同じ状態から始め、同じ記
 
 1. [STACK-INDEX.md](STACK-INDEX.md)
 2. [SESSION-LEDGER.md](SESSION-LEDGER.md) の最新エントリ
-3. [BACKLOG.md](BACKLOG.md) の上位 item
+3. [BACKLOG.md](BACKLOG.md) の先頭
 4. `AGENTS.md`
 
 ## 2. ベースライン確認
@@ -32,7 +32,7 @@ node scripts/hazama-check.mjs
 
 ## 3. タスク選択
 
-BACKLOG の現在の重点と根拠を読み、全体の体験・完成を最も妨げている問題から
+BACKLOG の先頭にある「いま一番知りたいこと」と根拠を読み、全体の体験・完成を最も妨げている問題から
 この session で判定できる変更または検証を1つ選ぶ。着手前に次の3点を短く示す。
 
 1. どこで体験・提供が止まるか。既知の不具合、試遊結果、未検証の仮説を区別する。
@@ -43,8 +43,8 @@ BACKLOG の現在の重点と根拠を読み、全体の体験・完成を最も
 検証までの手間で選ぶ。根拠が薄いときは小さな比較から始め、未確認の効果を数値化して順位を飾らない。
 文書・試作の件数を進捗にせず、本編への判断が進んだかを確かめる。
 
-- `human-gate: yes` は agent だけで done にしない。実装、検証準備、メモ作成まで。
-- `scope: runtime` は小さく。public contract や storage 変更は事前確認。
+- human-gate の項目は agent だけで閉じない。実装、検証準備、メモ作成まで。
+- 本編のファイルの変更は小さく。public contract や storage 変更は事前確認。
 - 並列時は write scope が完全に分かれる item だけ。
 - human gate待ちでも、agentで可能な通し試遊、再現、比較候補の準備は進める。
   人間の評価を代行したことにはせず、追加の根拠なしに試作の横展開を続けない。
@@ -53,7 +53,7 @@ BACKLOG の現在の重点と根拠を読み、全体の体験・完成を最も
 
 Claude と Codex が同時に動く場合:
 
-1. item に `status: wip — <agent> <date>` を足す。
+1. BACKLOG の行の末尾に `status: wip — <agent> <date>` を足す。
 2. その claim だけを commit できる運用なら commit する。
 3. 別 agent は最新状態を確認してから別 item を取る。
 
@@ -63,7 +63,7 @@ Claude と Codex が同時に動く場合:
 
 - docs / autonomy 整備: docs だけを編集し、runtime version は bump しない
 - smoke / script: no dependency のまま追加
-- runtime UI: `index.html` / `slice.js` / `sw.js` の版 8 点（`AGENTS.md` の Version / Cache Discipline）を揃える（`build-consistency` が検証）
+- runtime UI: `index.html` / `slice.js` / `sw.js` の版 8 点（`AGENTS.md` の Version / Cache Discipline）と、`slice.css` 先頭の `release` の印を揃える。部屋の文（`depths-shell.json`）を直したら `sw.js` の `ROOMS_SIGN` も直す（どれも `build-consistency` が検証し、正しい数を言う）
 - 手触り: `slice.js` の ATTUNE / RESIST_STRAIN / DEEP_LOCK 定数は manual play note と一緒に変える
 
 ## 6. 検証
@@ -72,28 +72,22 @@ Claude と Codex が同時に動く場合:
 node scripts/hazama-check.mjs
 ```
 
-必要に応じて in-app browser か実機で確認:
-
 変更箇所単体に加えて、その直前から結果が返るまでの流れを見る。
 比較は言語・経路・記憶状態・画面条件を揃え、観測結果と解釈を分ける。
 確認範囲は変更の影響に合わせ、問題がないのに無関係な検証を繰り返さない。
 
-- fresh start -> 「沈む」 -> 零章
-- 構造読みで認識◆が育つ / 表層読みで別の筋へ逸れる
-- 縁の二極（深度Ω 到達 ⇄ 浮上）と「もう一度沈む / すべて忘れる」
-- リロードで spiral 記憶が復元される（表紙が応え、次の「沈む」で周回が深まる）
-- mobile width overflow
-- ♪ chip の一時停止/再開が無害
-- PWA install / offline reload when human-gated
+画面で確かめるときは [browser-smoke-fallback.md](browser-smoke-fallback.md) から、変更に関係する所だけを使う。
 
 ## 7. 締め
 
-- 完了 item は `BACKLOG.md` の `Done` へ移す
-- 新しく見つけた課題は BACKLOG に追加
+- 閉じた項目は、行と結果を [archive/backlog-closed.md](archive/backlog-closed.md) へ移す
+- 新しく見つけた課題は BACKLOG に1行で追加
 - `SESSION-LEDGER.md` に最新エントリを先頭へ追記
 - 採用・修正・保留・撤回の判断と、根拠・全体への効果・副作用・未確認事項を短く記録する
 - 効果未確認の実装は候補のまま扱い、次の最優先を観測結果に応じて更新する
 - final では全体の何が良くなったか、根拠、残件と次の最優先を短く報告
+
+commit や引き継ぎの前は [closeout-checklist.md](closeout-checklist.md) を見る。
 
 ## Copy Prompt
 
@@ -105,10 +99,12 @@ Hazama の自律ランを 1 回回して。起点は C:\workspace\hazama
 手順は docs/autonomy/AUTONOMOUS-RUN.md に従う:
 1. STACK-INDEX / SESSION-LEDGER 最新 / BACKLOG / AGENTS.md を読む
 2. node scripts/hazama-check.mjs で baseline を確認
-3. BACKLOG の現在の重点から、全体を妨げる問題・変更仮説・確かめ方を示し、1つに絞る
+3. BACKLOG から、全体を妨げる問題・変更仮説・確かめ方を示し、1つに絞る
 4. Hazama の hard rules 内で実行する
 5. node scripts/hazama-check.mjs を再確認
 6. BACKLOG と SESSION-LEDGER に効果の根拠と採否を記録し、次の最優先を報告する
 
 音は内製 Audio。raw input、音源、依存、GitHub Actions は追加しない。
 ```
+
+ほかの場面の文は [next-agent-prompts.md](next-agent-prompts.md)。

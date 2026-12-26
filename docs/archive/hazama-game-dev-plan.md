@@ -1,3 +1,4 @@
+旧実装の記録。現行の説明ではない。
 # Hazama Game Development Plan
 
 ## Current playable loop summary

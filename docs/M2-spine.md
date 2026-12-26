@@ -1,9 +1,11 @@
 # M2-spine.md — Hazama 沈下スパイン（章マップ / 物語の背骨）
 
+今も使うのは、章と出典の対応（§0〜§5）、「ひと駅ぶんの森」、付録。§5.5〜§7 と M2 の作業条件は旧実装の記録で、現行の説明ではない。
+
 M2 の中核成果物。ユーザー（note: quiet_briony5600）の一次資料（[source/](source/)、全30記事）を、
 ゲームの章マップ＝**沈下スパイン**へ落とす設計案。
 
-- 上位契約: [PLAN.md](PLAN.md)（体験契約）／[../AGENTS.md](../AGENTS.md)（技術契約）。
+- 上位契約: PLAN.md（体験契約。今の文書には残っていない）／[../AGENTS.md](../AGENTS.md)（技術契約）。
 - 北極星: **進行する対話が、進むほどプレイヤーを狭間（あわい）へ沈め、戻りにくくする。**
 - M2 はドキュメント設計のみ。runtime / `hazama-depths.json` / master は変更しない。push/merge なし。
 
@@ -150,7 +152,7 @@ note は **外殻100% / 核0%**。しかも(3)が「核を覗かず核心へ触�
 |---|---|---|
 | `hazama-depths.json`（29ノード A〜Z〜Ω） | **拡張** | IDは温存。各ノードに沈下メタ（後述スキーマ）と多声 voice を追加。本文を新レジスターへ翻案。零章＝`A_start` に対応 |
 | `hazama-main.js` コアループ／ナビ／localStorage | **残す（＋畳み込み）** | 深度遷移・進行保存・reset は流用。`slice/` の沈下レンダラ/audio をこの中へ畳み込む |
-| `hazama-gate-run.js`（決定論モデル） | **残す→再解釈** | 数値を「沈下／戻りやすさ」へ読み替え（[PLAN.md](PLAN.md)）。深度∞の手続き的断片(§4-6)の生成器にも転用 |
+| `hazama-gate-run.js`（決定論モデル） | **残す→再解釈** | 数値を「沈下／戻りやすさ」へ読み替え（PLAN.md）。深度∞の手続き的断片(§4-6)の生成器にも転用 |
 | ローグライクHUD（FLOOR/CALM/SYNC…） | **差し替え（縮小）** | 常時計器は没入を削ぐ。沈下ゲージ＋戻り道インジケータ＋観測者カウンタへ置換。数値HUDは隠す |
 | inline Web Audio（`startInlineBgm`等） | **拡張** | 沈下連動（沈むほど低く暗く・圧で鼓動）へ拡張。music-stack 非依存は維持 |
 | PWA（manifest/sw/icons） | **残す** | install/offline はそのまま。cache名のみ version bump |

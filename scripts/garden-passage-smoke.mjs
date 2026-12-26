@@ -18,10 +18,11 @@ function element() {
     appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; },
     querySelector() { return this.children.find(c => c["aria-current"] === "true"); },
     showModal() { this.open = true; }, close() { this.open = false; },
-    addEventListener() {}, append() {}, focus() {}, click() { if (!this.disabled) this.onclick(); }
+    addEventListener(name, fn) { (this.on ||= {})[name] = fn; }, removeEventListener() {},
+    append() {}, focus() {}, click() { if (!this.disabled) (this.onclick || this.on.click)(); }
   };
 }
-function harness(old = false, missingCanvas = false, canWalk = false) {
+function harness(old = false, missingCanvas = false, canWalk = false, bridge = false) {
   const dom = new Map([...html.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => [id, element()]));
   const $ = id => dom.get(id);
   for (const [, view] of html.matchAll(/data-view="([\w-]+)"/g)) {
@@ -29,6 +30,7 @@ function harness(old = false, missingCanvas = false, canWalk = false) {
   }
   if (old) dom.delete("path-views");
   if (missingCanvas) $("stroll-scene").getContext = () => null;
+  if (bridge) { $("stroll-scene").getContext = () => ({}); $("stroll-pad").appendChild(element()); }
   const notes = [], songs = [], state = {}, Audio = {
     forestSong(hz, song) { assert.ok(pitches.includes(hz)); songs.push(song); }, stopForest() {},
     on: false, playing: false, volume: 1, setGarden() {},
@@ -40,11 +42,14 @@ function harness(old = false, missingCanvas = false, canWalk = false) {
     $, state, Audio, Preferences: { sound: true, canWalk }, REDUCED: true, REDUCED_UNLOCK_MS: 300, entered: false,
     DepthWalk: { begin() { walks++; } },
     Path2D: class {}, // koi marks in the raster-free pond test
-    window: { ...element(), AudioContext: true }, document: { ...element(), createElement: element },
+    window: { ...element(), AudioContext: true, matchMedia: () => ({}), dispatchEvent(e) { this.on[e.type](e); } },
+    KeyboardEvent: class { constructor(type, init) { Object.assign(this, init, { type }); } preventDefault() {} }, document: { ...element(), createElement: element },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     performance: { now: () => time }, tr(s) { assert.ok(en[s], "missing translation: " + s); return s; },
     enter() { dives++; }, confirmThen() { dives++; }, descendAgain() {}
   };
   const { walk, Forest, GardenPath, Inlet } = vm.runInNewContext(passage + "\n({ walk: Passage, Forest, GardenPath, Inlet })", context);
+  if (bridge) context.paintGarden = () => () => {}; // the painter has its own test below
   const click = control => {
     const button = typeof control === "string" ? $("path-" + control) : control;
     assert.ok(!button.hidden && !button.disabled);
@@ -52,7 +57,8 @@ function harness(old = false, missingCanvas = false, canWalk = false) {
     button.onclick();
     assets.add($("path-art").src);
   };
-  return { $, click, walk, Forest, GardenPath, Inlet, Audio, state, notes, songs,
+  const goBack = () => { time += 350; $("passage").on.cancel({ cancelable: true, preventDefault() {} }); };
+  return { $, click, goBack, walk, Forest, GardenPath, Inlet, Audio, state, notes, songs,
     get dives() { return dives; }, get walks() { return walks; } };
 }
 
@@ -75,16 +81,46 @@ for (const route of ["go","read"]) {
   assert.equal(h.walks, Number(route==="go"));
   assert.equal(h.state.fromGarden.hz, 396);
 }
-for (let n=0;n<=3;n++) {
-  const h = harness(false,true,true);
+// E90: every ending comes home to the pond. Its page on the homeward path lies one step behind,
+// and opens at once where there is nothing to paint the pond on.
+for (let n=0;n<=3;n++) for (const canvas of [true,false]) {
+  const h = harness(false,!canvas,true,canvas), {$}=h;
   if(n) h.state[n===3?"whale":"ripples"]={hz:528,stones:Array.from({length:n},(_,tree)=>({tree}))};
   h.walk.open({attuned:true});
-  assert.equal(h.$("path-wander").hidden,n===0);
-  assert.equal(h.$("path-keepsake").textContent.includes("鯨"),n===3);
-  if(n===1 || n===2)assert.equal(h.$("path-wander").textContent,"波紋の池へ");
+  if(canvas) {
+    assert.deepEqual([$("passage").dataset.mode,$("stroll-place").textContent,$("stroll-exit").textContent],["stroll","水鏡","帰り道へ"]);
+    $("stroll-exit").click();
+    assert.equal($("path-wander").textContent,"石橋の池へ");
+  }
+  assert.deepEqual([$("passage").dataset.mode,$("passage").dataset.step],["walk","9"]);
+  assert.equal($("path-wander").hidden,!canvas);
+  assert.equal($("path-keepsake").textContent.includes("鯨"),canvas && n===3,"only a pond that can be seen is spoken of");
   h.click("back");
   assert.equal(h.dives, 1);
   assert.equal(h.walks, 1);
+}
+// E90: the phone's Back button is Escape: one step back, never straight out of the garden.
+for (const [way,steps] of [
+  [[],["水鏡","石橋","walk 8"]],
+  [["stroll-water"],["walk 6","水鏡","石橋","walk 8"]],
+  [["stroll-exit","path-map",1],["visit","map","walk 8"]],
+  [["stroll-exit","path-station","path-ride"],["forest","station","walk 8"]]
+]) {
+  const h = harness(false,false,true,true), {walk,$,state,click}=h, dialog=$("passage");
+  state.activeTrunk="other";
+  walk.open({attuned:false});
+  for (const id of way) {
+    const button = $(id) || $("path-grid").children[id];
+    button.onclick ? click(button) : button.click();
+  }
+  const seen=[];
+  while (dialog.open && seen.length<9) {
+    const {mode,step}=dialog.dataset;
+    seen.push(mode==="stroll" ? $("stroll-place").textContent : mode==="walk" ? "walk "+step : mode);
+    h.goBack();
+  }
+  assert.deepEqual(seen,steps);
+  assert.equal(h.dives+h.walks,0,"going back never starts a night");
 }
 // A visit borrows the garden controls, even with the drawing surface lost.
 // Closing, using the cove and crossing the path all resume exactly once.
@@ -119,6 +155,56 @@ for(const exit of ["close","inlet","cross"]) {
   assert.equal(h.dives+h.walks,0);
   assert.equal(state.ripples,song);
   assert.deepEqual([state.id,state.steps,state.returnPaths],["B_soma",6,2]);
+}
+// E90: the station lies beyond the far bank. Cross with the real stroll; the
+// window, the train, the forest and Escape all lead back to that same bank.
+for (const way of ["go","back","ride","escape"]) {
+  const h = harness(false,false,false,true), {walk,$,click}=h;
+  const follow=$("stroll-follow"), water=$("stroll-water"), place=$("stroll-place"), mode=()=>$("passage").dataset.mode;
+  walk.open();
+  for (const label of ["Aidaと石橋へ","奥岸へ渡る"]) {
+    assert.equal(follow.textContent,label);
+    follow.click();
+  }
+  assert.deepEqual([place.textContent,water.textContent,water.hidden],["奥岸","星の停まる駅へ",false]);
+  water.click();
+  assert.equal(mode(),"station");
+  assert.equal($("path-progress").textContent,"","no garden is carried on the platform");
+  if (way==="escape") h.goBack();
+  else {
+    click(way);
+    if (way==="ride") for (const next of ["go","go"]) {
+      for (const i of [2,0,1]) click($("tree-"+i));
+      click(next);
+      if ($("passage").dataset.step==="plan") click("back");
+    }
+    assert.equal($("path-go").textContent,way==="ride" ? "帰りの列車に乗る" : "奥岸に戻る");
+    click("go");
+  }
+  assert.deepEqual([mode(),place.textContent,follow.textContent],["stroll","奥岸","橋へ戻る"],way);
+  assert.ok(water.hidden,"having come from the station, the bridge is next");
+  assert.equal($("stroll-help").textContent==="池の底で、街の灯りがともった。橋から、のぞいてみて。",way!=="ride","the forest's gift is told on the bank, or what the three stones lit");
+  follow.click();
+  assert.equal(place.textContent,"石橋");
+  if (way==="go") {
+    water.click();assert.equal(place.textContent,"水鏡");
+    h.goBack();
+    assert.deepEqual([place.textContent,$("stroll-help").textContent],["石橋","石を踏むか、印に触れて鳴らす"],"one look, and it is no news any more");
+  }
+  $("stroll-exit").click();
+  assert.deepEqual([mode(),$("passage").dataset.step,h.dives],["walk","0",0]);
+}
+// E90: whoever has walked in the city needs no telling that its lights are on.
+{
+  const h = harness(false,false,true,true), {walk,$}=h, follow=$("stroll-follow"), help=$("stroll-help"), heard=[];
+  h.state.activeTrunk="other";
+  walk.open({attuned:false});h.goBack();
+  assert.equal($("stroll-place").textContent,"石橋");
+  for (const bank of ["州浜","奥岸"]) for (let i=0;i<6 && $("stroll-place").textContent!==bank;i++) { follow.click();heard.push(help.textContent); }   // over all three stones
+  assert.equal($("stroll-place").textContent,"奥岸");
+  $("stroll-water").click();assert.equal($("passage").dataset.mode,"station");
+  h.goBack();heard.push(help.textContent);   // rebuilt on the way back, with no note still ringing
+  assert.ok(heard.every(t=>t && !t.includes("街の灯りがともった")),heard.join(" / "));
 }
 const lines = new Set(), replies = new Set();
 for (const [i, pitch] of pitches.entries()) {
@@ -262,10 +348,13 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
   assert.deepEqual(h.state, {});
 }
 {
-  const {walk, $, state, click} = harness(false,true,true);
+  // The canvas may be lost later, too. Then the page behind the pond is all there is.
+  const {walk, $, state, click} = harness(false,false,true,true);
   state.waiting = {covered:true};
   walk.open({attuned:false});
-  assert.equal($("path-wander").textContent,"Aidaの待つ池へ");
+  $("stroll-exit").click();
+  assert.equal($("path-wander").textContent,"石橋の池へ");
+  $("stroll-scene").getContext = () => null;
   click("wander");
   assert.ok($("path-wander").disabled && $("path-wander").hidden);
   assert.equal($("path-touch").hidden,false);
@@ -308,7 +397,7 @@ console.log("forest smoke PASS (1,458 scores, two arrangements, fourth beat, rew
   assert.deepEqual([0,1,2].map(i => koi(i,0).hz), [528,417,639]);
   const chimes=html.match(/id="stroll-chimes"[\s\S]*?<\/div>/)[0];
   assert.equal((chimes.match(/<button type="button">/g) || []).length,3);
-  for (const key of ["石を鳴らす","石を踏むか、印に触れて鳴らす","戻ると、逆から響く。",
+  for (const key of ["石を鳴らす","石を踏むか、印に触れて鳴らす","橋を戻ると、石は逆の順に鳴る。","池の底で、街の灯りがともった。橋から、のぞいてみて。",
     "州浜へ戻る","小舟で入江へ。島に触れると、橋の音が変わる。","音声なし"]) assert(en[key]);
   for (const id of ["path-wander", "stroll-exit"]) {
     const name = html.match(new RegExp('id="' + id + '"[^>]*>([^<]+)'))[1];
@@ -333,6 +422,44 @@ const { GardenPath, Inlet } = harness();
   const brush=js.match(/  function lakeBrush\(context\) \{[\s\S]*?\n  \}/)[0];
   const paintGarden=vm.runInNewContext(source+"\n"+brush+"\npaintGarden",
     {GardenPath,Inlet,document:{createElement:canvas}});
+  // E90: the city under the pond is there from the first look, and each stone that has rung lights one third of it.
+  // Someone who has walked down there sees every window lit.
+  {
+    const lamps=(tide,w,h)=>{
+      const panes=[], glass=canvas(), town=()=>{
+        const image=canvas(), c=image.getContext(), at={};
+        c.fillRect=(x,y,a,b)=>{ if(c.fillStyle==="#ffeab4" && c.globalAlpha===1)panes.push(x/image.width); };
+        return image;
+      };
+      const look=vm.runInNewContext(source+"\n"+brush+"\npaintGarden",{GardenPath,Inlet,document:{createElement:town}});
+      Object.assign(glass,{width:w,height:h});
+      const p={x:0,z:GardenPath.middle,yaw:0,tilt:0,stones:Inlet.bridge(tide,null).stones,tune:"",inlays:[],carried:[],peek:true};
+      look(glass,glass.getContext(),tide)(p,1,null,GardenPath.dock(w,h));
+      return [0,1,2].map(i=>panes.filter(x=>x>=i/3 && x<(i+1)/3).length>4);
+    };
+    for(const [w,h] of [[390,844],[1280,800],[568,320]]) {
+      for(let city=0;city<8;city++)
+        assert.deepEqual(lamps({...Inlet.empty(),city},w,h),[0,1,2].map(i=>!!(city & 1<<i)),`city ${city} at ${w}`);
+      assert.deepEqual(lamps({...Inlet.empty(),been:true},w,h),[true,true,true]);
+    }
+    // Only the stone that rang lights its part, and only a visit that came from below begins with all of it.
+    const shown=(quiet,steps,been=false)=>{
+      const tide={...Inlet.empty(),been}, p={z:-1};
+      return vm.runInNewContext([
+        "(steps)=>{ let strike=null,until,woke,said; const ring=()=>{}, help={set textContent(t){said=t;},get textContent(){return said;}}, write=(el,t)=>{el.textContent=t;};",
+        "  const label={}, place=()=>'', span=9, gift=null, song=null, echo=null, ripples=null, sentAt=null, sung=false, fish=null, stop=null, pier=false, bank=false, touchedFish=false, hint='手引き';",
+        js.match(/    function soundStones\([\s\S]*?\n    \}/)[0],
+        "  const showBeat=()=>{ if(p.peek)strike=null; return strike ? '音'+strike.hits[0].tree : ''; }, status=()=>{", js.match(/      const note=showBeat\(\);[\s\S]*?stop \|\| p\.z>=0 \? "[^"]*" : hint\);/)[0], "  };",
+        "  return steps.map(([z,i,fades])=>{ p.z=z; p.peek=z===5; if(i!==undefined)soundStones([{i,tree:i}]); if(fades)strike=null; status(); return said.startsWith('池の底で') ? '灯':said; }); }"
+      ].join("\n"),{tide,p,Inlet,quiet,time:0,REST:60,performance:{now:()=>0},state:{waiting:null},GardenPath:{fish:[]}})(steps);
+    };
+    // On a still screen the name of a note stays for good. On the bridge it makes room for the news; on the bank there is none yet.
+    assert.deepEqual([...shown(true,[[-1,0],[-1,1],[-1,2],[2],[2,1],[5],[2,1]])],["音0","音1","音2","灯","灯","鯉に触れると、一匹ずつ違う音","音1"]);
+    assert.deepEqual([...shown(true,[[2,0],[2,1],[2,2]])],["音0","音1","灯"]);
+    assert.deepEqual([...shown(false,[[2,0],[2,1],[2,2],[2,undefined,true]])],["音0","音1","音2","灯"],"where names fade, each has its moment");
+    assert.deepEqual([...shown(true,[[2,0],[2,1],[2,2]],true)],["音0","音1","音2"],"someone who came from below is told nothing");
+    assert.match(js,/ returning = edge \|\| outing;[\s\S]{0,400}\n      if \(returning\) tide\.been = true;/);
+  }
   const screen=canvas(),tide=Inlet.empty(),paint=paintGarden(screen,screen.getContext(),tide);
   const p={x:0,z:GardenPath.home,yaw:0,tilt:0,stones:Inlet.bridge(tide,null).stones,
     tune:"first",inlays:[],carried:[]};
@@ -455,8 +582,9 @@ assert.deepEqual(Array.from(Inlet.bridge(Inlet.empty(),null).stones,s=>[s.tree,s
     assert.deepEqual(Array.from(tide.seeds), [other]);
     tide.seeds.pop();
     assert.equal(Inlet.leader(tide), i);
+    Object.assign(tide, { been:i===0, city:1<<i });
     const returned = Inlet.harvest(tide, { first:[other,i,i] });
-    assert.equal(returned.koi, i);
+    assert.deepEqual([returned.koi,returned.been,returned.city], [i,i===0,1<<i], "the forest puts out no light under the pond");
     assert.equal(Inlet.leader(returned), -1);
     assert.equal(returned.lights, 0);
   }

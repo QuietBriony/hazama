@@ -10,128 +10,81 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Hazama" />
   <!-- E4→E30: リンク共有プレビュー（OG/Twitter）。og:image は絶対URL必須＝本番 Pages を指す。
-       画像は三段: JPG(og-card) → 旧 hero webp（key・E47 以降の入口は entry-e47 だが OG は共有画像として保持） → png(icon-512)。詳細は下の E30 コメント。 -->
+       画像は二段: JPG(og-card) → png(icon-512)。詳細は下の E30 コメント。 -->
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Hazama 狭間" />
   <meta property="og:description" content="月の石橋から池をのぞくと、水の都へ続く道がある。門を選び、地下で拾った音を庭に持ち帰る小さな探索ゲーム。" />
   <meta property="og:url" content="https://quietbriony.github.io/hazama/" />
   <!-- E30: 先頭は 1200×630 JPG（og-card・width/height 宣言）＝webp を読まない WhatsApp/旧クライアントでも
-       欠落しない。二枚目に旧 hero webp、最後に png（icon-512）。LP と同じ og-card を共有（中身は E29 hero 由来）。 -->
+       欠落しない。二枚目は png（icon-512）。LP と同じ og-card を共有（E90: 中身は歩く地下の実画面＋題字）。 -->
   <meta property="og:image" content="https://quietbriony.github.io/hazama/assets/og-card.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="奈落の縁に立つフードの人影と、遠くの小さなランタンの灯" />
-  <meta property="og:image" content="https://quietbriony.github.io/hazama/assets/hazama-descent-key.webp" />
+  <meta property="og:image:alt" content="赤い頭巾の旅人が、月の昇る水の都で、灯のともる二つの門を見上げている" />
   <meta property="og:image" content="https://quietbriony.github.io/hazama/icons/icon-512.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="https://quietbriony.github.io/hazama/assets/og-card.jpg" />
-  <meta name="twitter:image:alt" content="奈落の縁に立つフードの人影と、遠くの小さなランタンの灯" />
+  <meta name="twitter:image:alt" content="赤い頭巾の旅人が、月の昇る水の都で、灯のともる二つの門を見上げている" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="slice.css?v=e89" />
+  <!-- E90: 返事の来ない見た目の読み込みは、十秒で一度だけやり直す。link の後ろでは、この script 自体が待たされる。 -->
+  <script>setTimeout(function () { var l = document.querySelector('link[rel="stylesheet"]'); if (l && !l.sheet && l.href.indexOf("retry") < 0) l.href += "&retry"; }, 10000);</script>
+  <!-- 二度とも届かなければ、大きさの決まらない絵だけを下げて、言葉とボタンを見えるところに残す。 -->
+  <style>html[data-plain] .hz-bg { display: none; }</style>
+  <link rel="stylesheet" href="slice.css?v=e90" onerror="this.onerror=function(){document.documentElement.setAttribute('data-plain','')};this.href+='&amp;retry'" />
 </head>
-<body data-phase="surface" data-backdrop="entry">
+<body data-phase="surface">
   <div class="hz-bg" aria-hidden="true">
-    <!-- E47: 採用した入口。写真だけをゆっくり寄せ、本文や深度のtransformとは分離する。 -->
+    <!-- E90: 表紙の絵。地下と同じ筆で描いた最初の部屋を、縦と横の二枚に焼いた。月には、連れていく記憶が映る。 -->
     <div class="hz-entry-space">
-      <img class="hz-bg-descent" src="assets/hazama-descent-entry-e47.webp" alt="" decoding="async" fetchpriority="high" />
+      <div class="hz-title-art">
+        <picture>
+          <source media="(orientation:landscape)" srcset="assets/hazama-title-wide-e90.webp" />
+          <img src="assets/hazama-title-e90.webp" alt="" decoding="async" fetchpriority="high" />
+        </picture>
+        <i id="memory-moon" class="hz-memory-moon" hidden></i>
+      </div>
     </div>
-    <!-- E55: 物語の位置(data-backdrop)で景色を進め、沈下(data-phase/--sink)は圧と色へ。
-         深部を黒に潰さず、外殻では視点のcropも変える。終端はsurfaced/omegaを優先する。
-         JS無効/reducedでも入口は表示。既存4枚と周回の変奏を再利用し、外部依存は追加しない。
-         E59: 4枚の src は HTML に書かず applyArtSet（起動直後）が与える＝表紙では不可視の 168KB が HTML 解析時に CSS/JS と
-         帯域を取り合わない（実測: 1.6Mbps で FCP 1.0→0.6s・「沈む」2.8→2.0s）。周回≥1 の起動ではセット B を直接読む。 -->
-    <img class="hz-stage" data-stage="drift"    alt="" aria-hidden="true" decoding="async" fetchpriority="low" />
-    <img class="hz-stage" data-stage="bottom"   alt="" aria-hidden="true" decoding="async" fetchpriority="low" />
-    <img class="hz-stage" data-stage="surfaced" alt="" aria-hidden="true" decoding="async" fetchpriority="low" />
-    <img class="hz-stage" data-stage="omega"    alt="" aria-hidden="true" decoding="async" fetchpriority="low" />
     <img class="hz-story-art" data-scene-art="rain-cup" data-src="assets/hazama-rain-cup-e68.webp" alt="" hidden decoding="async" fetchpriority="low" />
     <img class="hz-story-art" data-scene-art="rain-door" data-src="assets/hazama-rain-door-e66.webp" alt="" hidden decoding="async" fetchpriority="low" />
     <img class="hz-story-art" data-scene-art="water" data-src="assets/hazama-body-water-e57.webp" alt="" hidden decoding="async" fetchpriority="low" />
     <img class="hz-story-art" data-scene-art="ember" data-src="assets/hazama-body-ember-e57.webp" alt="" hidden decoding="async" fetchpriority="low" />
     <img class="hz-story-art" data-scene-art="park-gate" data-src="assets/hazama-park-gate-e62.webp" alt="" hidden decoding="async" fetchpriority="low" />
     <img class="hz-story-art" data-scene-art="park-seat" data-src="assets/hazama-park-seat-e62.webp" alt="" hidden decoding="async" fetchpriority="low" />
-    <!-- 反転重森ガーデン（R6）：深く潜るほど"世界の輪郭が溶け"、サイバーパンク×重森三玲の
-         枯山水（砂紋/石組/市松苔）が色相反転（自然色を180°反転＝不気味）して progressive に露出する。
-         構図は分岐エンジンの信号（周回/到達深度/弾かれ履歴/ランク）= worldSeed で再生成。
-         浅はクリーン（opacity 0）。state 変化時のみ再描画＝モバイル軽量。reduced は静止1枚。 -->
-    <canvas class="hz-bg-garden" id="garden" aria-hidden="true"></canvas>
-    <!-- 沈降グロー：底中央から立ち上る冷たい淵。沈むほど増光・上昇し、曼荼羅が光の底から現れる。 -->
-    <div class="hz-bg-abyss"></div>
-    <!-- 配線グリッド：沈むほど露出する縦の導線（「世界は塗装だった／編み目」の視覚化）。下方ほど密。 -->
-    <div class="hz-bg-grid"></div>
-    <div class="hz-bg-mandala"><canvas id="mandala" aria-hidden="true"></canvas></div>
-    <!-- 原色 leak（R6）：ティファニーブルー／ラスタ（赤・金・緑）が隙間（あわい）から"ちらちら"漏れる。
-         常時は出さず、グリッジのバーストに同調して一瞬だけ明滅＝抑えるほど効く。深いほど明るく漏れる。 -->
-    <div class="hz-bg-leak" aria-hidden="true"></div>
-    <!-- グリッジ：深度連動の走査線の裂け＋RGBずれ＋データモッシュ。「描画の乱れ」＝塗装が剥がれる。
-         既定は不可視（visibility:hidden）。JS が深いほど高頻度・高強度の短いバーストで点灯。 -->
-    <div class="hz-glitch" aria-hidden="true"></div>
-    <div class="hz-vignette"></div>
-    <div class="hz-scanline"></div>
-    <div class="hz-grain"></div>
+    <img class="hz-story-art" data-scene-art="lake" data-src="assets/hazama-descent-drift-e90.webp" alt="" hidden decoding="async" fetchpriority="low" />
+    <!-- E90: 本文と結末の挿絵。地下と同じ筆で描く。描けない端末では上の lake を置く。 -->
+    <canvas id="page-plate" class="hz-plate" aria-hidden="true" hidden></canvas>
   </div>
 
-  <!-- 塗装剥がれ／めくれ遷移：ノード遷移で一度だけ、ぎざついた縁の帯がめくれて降りる（reduced で無効）。 -->
-  <div class="hz-peel" aria-hidden="true"></div>
-
   <main class="hz-app">
-    <!-- 沈下インジケータ：数値は出さない。線が下へ伸び、戻り道が一本ずつ消え、観測者が増える。 -->
-    <div class="hz-gauge" aria-hidden="true">
-      <div class="hz-observer" id="observer-count" data-count="1">私</div>
-      <div class="hz-gauge-track"><div id="sink-fill" class="hz-gauge-fill"></div></div>
-      <div id="return-paths" class="hz-return-paths"></div>
-      <div id="attune" class="hz-attune" hidden></div>
-    </div>
     <div id="a11y-state" class="hz-sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <div id="reading-tools" class="hz-reading-tools" hidden>
       <span id="reading-place" class="hz-reading-place" role="heading" aria-level="2"></span>
-      <button id="walk-open" class="hz-chip" type="button" aria-haspopup="dialog" aria-controls="hollow" data-i18n hidden>歩く</button>
-      <button id="reveal-now" class="hz-chip hz-chip-quiet" type="button" aria-controls="scene choices" data-i18n disabled>全文を表示</button>
+      <div id="page-ways" class="hz-ways" role="img"></div>
     </div>
-    <p id="locale-notice" class="hz-locale-notice" hidden></p>
-    <section id="scene" class="hz-scene" aria-live="polite" aria-labelledby="reading-place" tabindex="-1"></section>
-    <section id="choices" class="hz-choices"></section>
+    <div id="page" class="hz-page">
+      <section id="scene" class="hz-scene" aria-live="polite" aria-labelledby="reading-place" tabindex="-1"></section>
+      <section id="choices" class="hz-choices"></section>
+    </div>
   </main>
 
   <footer class="hz-footer">
     <button id="audio-toggle" class="hz-chip" type="button" hidden>♪ 鳴らす</button>
-    <button id="settings-open" class="hz-chip" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" data-i18n hidden>読む・聴く設定</button>
+    <button id="settings-open" class="hz-chip" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" data-i18n hidden>設定</button>
+    <button id="edge-share" class="hz-chip" type="button" data-i18n hidden>画像で残す</button>
+    <button id="walk-open" class="hz-chip" type="button" aria-haspopup="dialog" aria-controls="hollow" data-i18n hidden>歩く</button>
     <span id="status" class="hz-status"></span>
+    <button id="reveal-now" class="hz-chip" type="button" aria-controls="scene choices" data-i18n disabled>全文を表示</button>
   </footer>
 
   <div id="gate" class="hz-gate" aria-busy="true">
     <div class="hz-gate-inner">
-      <svg class="hz-moon" aria-hidden="true" viewBox="0 0 320 100" fill="none">
-        <defs>
-          <linearGradient id="gate-gold" x2="0" y2="1">
-            <stop stop-color="#fff9da"/><stop offset=".62" stop-color="#ffdf9e"/><stop offset="1" stop-color="#cb874d"/>
-          </linearGradient>
-          <linearGradient id="gate-water">
-            <stop stop-color="#86d3d2" stop-opacity="0"/><stop offset=".5" stop-color="#ffe3a5"/>
-            <stop offset="1" stop-color="#86d3d2" stop-opacity="0"/>
-          </linearGradient>
-          <radialGradient id="gate-halo">
-            <stop stop-color="#ffcd86" stop-opacity=".26"/><stop offset="1" stop-color="#fdb36a" stop-opacity="0"/>
-          </radialGradient>
-        </defs>
-        <circle cx="160" cy="50" r="49" fill="url(#gate-halo)"/>
-        <g stroke="url(#gate-gold)">
-          <path opacity=".6" d="M123 70a42 42 0 1 1 74 0M119 67a45 45 0 0 1 14-55M201 67a45 45 0 0 0-14-55"/>
-          <path opacity=".63" d="M128 47a32 32 0 0 1 64 0" stroke-dasharray="1 4"/>
-          <path d="m160 2 3 6-3 6-3-6zM118 40l4 5-4 5-4-5zM202 40l4 5-4 5-4-5z"/>
-        </g>
-        <path fill="url(#gate-gold)" d="M136 40a24 24 0 0 0 48 0c-6 22-42 22-48 0ZM160 18c1 17 2 21 14 23-12 2-13 4-14 14-1-10-2-12-14-14 12-2 13-6 14-23Z"/>
-        <path stroke="url(#gate-water)" d="M0 70h320M81 75h158M120 81h80M138 87h44M148 94h24"/>
-        <path fill="#ffe2a8" d="m96 39 1.5 7L104 48l-6.5 1.7L96 57l-1.5-7.3L88 48l6.5-2zm128 0 1.5 7L232 48l-6.5 1.7L224 57l-1.5-7.3L216 48l6.5-2zM155 71h10l-5 14z"/>
-        <g fill="#ffdf9c"><circle cx="78" cy="62" r="1.1"/><circle cx="109" cy="26" r="1.3"/><circle cx="211" cy="26" r="1.3"/><circle cx="242" cy="62" r="1.1"/></g>
-      </svg>
       <h1 class="hz-gate-title">HAZAMA</h1>
 
       <p class="hz-gate-sub" data-i18n>狭間（あわい）
-沈むほど、戻り道は細くなる。</p>
+池の下に、街がある。</p>
       <div id="recollection" class="hz-recollection" hidden>
         <button type="button" id="memory-prev" hidden><span class="hz-sr-only" data-i18n>前の記憶</span></button>
         <div id="memory-caption" aria-live="polite" aria-atomic="true"></div>
@@ -139,29 +92,27 @@
       </div>
       <div class="hz-crossroads">
         <button id="gate-garden" type="button" aria-haspopup="dialog" aria-controls="passage" hidden disabled>
-          <span data-i18n>庭から歩く</span><small data-i18n>Aida と石橋を渡り、池から地下へ</small>
-        </button>
-        <button id="gate-depth" type="button" aria-haspopup="dialog" aria-controls="hollow" hidden disabled>
-          <span data-i18n>地下を歩く</span><small data-i18n>灯を手に、水の都で門を選ぶ</small>
+          <span data-i18n>庭から歩く</span><small data-i18n>小さな精霊Aidaと石橋を渡り、池から地下へ</small>
         </button>
         <div class="hz-side-paths">
+          <button id="gate-depth" type="button" aria-haspopup="dialog" aria-controls="hollow" hidden disabled>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 21h20M4 21V11a8 8 0 0 1 16 0v10M9 21v-9a3 3 0 0 1 6 0v9M12 3V1"/></svg>
+            <span data-i18n>地下を歩く</span>
+          </button>
           <button id="gate-enter" class="hz-gate-enter" type="button" aria-describedby="gate-note" disabled>
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>
             <span data-i18n>物語を読む</span>
-          </button>
-          <button id="listen-gate" type="button" aria-haspopup="dialog" aria-controls="listening" hidden disabled>
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 11v2m4-6v10m4-14v18m4-13v8m4-11v14m4-9v4"/></svg>
-            <span data-i18n>音を聴き比べる</span>
           </button>
         </div>
       </div>
       <div class="hz-gate-settings">
         <label class="hz-language" for="gate-language"><span class="hz-sr-only">Language / 言語</span>
-          <select id="gate-language" disabled><option value="ja">日本語</option><option value="en" disabled>English (trial)</option></select>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg>
+          <select id="gate-language" disabled><option value="ja">日本語</option><option value="en">English</option></select>
         </label>
         <button id="settings-gate" class="hz-chip hz-chip-quiet" type="button" aria-haspopup="dialog" aria-controls="settings-dialog" data-i18n disabled>遊び方・設定</button>
       </div>
-      <p id="language-note" class="hz-language-note" data-i18n hidden>英語では身体の道と、二周目から開く流れの道を結末まで読めます。構造の道は初回の深度Dまで。ほかの道や周回の変奏には日本語もあります。</p>
+      <p id="language-note" class="hz-language-note" role="status" hidden></p>
       <p id="gate-note" class="hz-gate-note" role="status" aria-live="polite" data-i18n>深度を読み込み中…</p>
     </div>
   </div>
@@ -266,11 +217,11 @@
           <div id="path-grid" hidden></div>
           <div class="path-moves">
             <button type="button" id="path-go"></button>
-            <button type="button" id="path-read" hidden data-i18n>文章で沈む</button>
+            <button type="button" id="path-read" hidden data-i18n>物語を読む</button>
             <button type="button" id="path-back"></button>
             <button type="button" id="path-ride" hidden></button>
             <span class="path-forks" data-i18n>寄り道</span>
-            <button type="button" id="path-wander" hidden data-i18n>528の庭を歩く</button>
+            <button type="button" id="path-wander" hidden data-i18n>新緑の庭を歩く</button>
             <button type="button" id="path-inlet" hidden data-i18n>潮待ちの入江へ</button>
             <button type="button" id="path-station" hidden></button>
           </div>
@@ -348,7 +299,7 @@
           <button type="button" id="inlet-undo" hidden data-i18n>一粒戻す</button>
           <button type="button" id="inlet-bridge" hidden data-i18n>石橋に灯を運ぶ</button>
           <button type="button" id="inlet-train" hidden></button>
-          <button type="button" id="inlet-dive" hidden data-i18n>水の庭から沈む</button>
+          <button type="button" id="inlet-dive" hidden data-i18n>入江から沈む</button>
         </div>
       </div>
     </section>
@@ -359,19 +310,21 @@
     <header>
       <button type="button" id="hollow-read">
         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 6Q8 3 2 5V19Q8 17 12 20Q16 17 22 19V5Q16 3 12 6V20"/></svg>
-        <span data-i18n>本文</span>
+        <span data-i18n>読む</span>
       </button>
       <div>
         <div id="hollow-chapter"></div>
         <h2 id="hollow-place" tabindex="-1" autofocus></h2>
+        <div id="hollow-ways" class="hz-ways" role="img"></div>
       </div>
       <button type="button" id="hollow-sound"></button>
     </header>
     <nav id="hollow-doors"></nav>
     <footer>
-      <div class="hollow-caption" role="status" aria-atomic="true">
+      <div class="hollow-caption" role="status" aria-atomic="false">
         <div id="hollow-line"></div>
         <div id="hollow-hint"></div>
+        <div id="hollow-price" hidden></div>
         <button type="button" id="hollow-recall" aria-controls="hollow-line" hidden></button>
       </div>
       <div class="hollow-dock">
@@ -387,7 +340,7 @@
           <div id="hollow-score"></div>
         </div>
         <div class="hollow-actions">
-          <button type="button" id="hollow-take" aria-describedby="hollow-line hollow-hint" hidden></button>
+          <button type="button" id="hollow-take" hidden></button>
           <button type="button" id="hollow-guide" aria-haspopup="dialog" aria-controls="soundings">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="10"/><path d="M17 6L14 14L7 18L10 10Z"/><path d="M17 6L10 10L14 14Z" fill="currentColor"/></svg>
             <span data-i18n>道案内</span>
@@ -402,13 +355,25 @@
       <button type="button" id="soundings-close" data-i18n>閉じる</button>
     </header>
     <p id="soundings-balance"></p>
+    <p id="soundings-rule"></p>
     <p id="soundings-help"></p>
     <canvas id="soundings-chart" width="920" height="520" aria-hidden="true" hidden></canvas>
+    <div id="soundings-doors"></div>
+    <section id="soundings-memory" hidden>
+      <h3 data-i18n>この場所の記憶</h3>
+      <p data-i18n>小さな光のついた物に触れると、あとで読み返せる記憶が残ります。</p>
+      <button type="button" id="soundings-find"></button>
+    </section>
+    <button type="button" id="soundings-thing" hidden></button>
+    <details id="soundings-journal" class="hz-knot" hidden></details>
     <button type="button" id="soundings-pond" hidden aria-controls="passage" aria-haspopup="dialog">
       <span id="soundings-shore"></span>
       <span data-i18n>ここから続けられます。戻り道は減りません。</span>
     </button>
+    <h3 data-i18n>水底の三音</h3>
     <p id="soundings-song" data-i18n>三音で鯨が歌います。集めずに進んでも大丈夫です。</p>
+    <p id="soundings-carry" data-i18n>印を押すと音のそばへ。拾った音は、次の場所にも帰りの池にもついてきます。</p>
+    <div id="soundings-tones"></div>
     <details id="soundings-water" hidden>
       <summary></summary>
       <p id="water-help" data-i18n>最初の一音に、低い水音を添えます。「固定」は一拍後。「ゆらぎ」はハエの脚の回路で、返事の間が少し変わります。</p>
@@ -419,36 +384,17 @@
       </div>
       <p id="water-status" role="status"></p>
     </details>
-    <section id="soundings-memory" hidden>
-      <h3 data-i18n>この場所の記憶</h3>
-      <p data-i18n>金色の星を訪ねると、あとで読み返せる記憶が残ります。</p>
-      <button type="button" id="soundings-find"></button>
-    </section>
-    <details id="soundings-journal" class="hz-knot" hidden></details>
-    <div id="soundings-doors"></div>
-    <h3 data-i18n>水底の三音</h3>
-    <p data-i18n>印を押すと音のそばへ。拾った音は、次の場所にも帰りの池にもついてきます。</p>
-    <div id="soundings-tones"></div>
-    <p class="soundings-keys" data-i18n>矢印かWASDで歩く　数字で門へ　Eで決定　Mで道案内</p>
+    <p class="soundings-keys" data-i18n>矢印かWASDで歩く　数字で門へ　門の前でEか↑の長押し　Mで道案内</p>
+    <button type="button" id="soundings-settings" aria-haspopup="dialog" aria-controls="settings-dialog" data-i18n>遊び方・設定</button>
   </dialog>
 
-  <dialog id="settings-dialog" class="hz-settings" aria-labelledby="settings-title" aria-describedby="settings-note">
+  <dialog id="settings-dialog" class="hz-settings" aria-labelledby="settings-title">
     <form method="dialog">
       <div class="hz-settings-heading">
         <h2 id="settings-title" data-i18n>遊び方・設定</h2>
         <button class="hz-chip" type="submit" autofocus data-i18n>閉じる</button>
       </div>
-      <p id="settings-note" data-i18n>設定はこのページ内で有効です。再読み込みで標準に戻ります。周回・認識・痕跡は変えません。</p>
-      <details class="hz-settings-hint">
-        <summary data-i18n>庭と地下の歩き方</summary>
-        <p data-i18n>庭では左の円で歩くか、Aidaと石橋へ。橋から池をのぞくと、舟で入江へ出たり、地下へ降りたりできます。</p>
-        <p data-i18n>池で鯉に触れてから潜ると、金の鯉は雫、朱の鯉は風、白の鯉は星を探します。同じ印があれば、地下でも鯉に触れて追いかけられます。</p>
-        <p data-i18n>地下では門を押すと手前で止まります。行き先を変えても大丈夫。「門を通る」で決まります。</p>
-        <p data-i18n>戻り道は引き返せる道の数です。深く潜ると、道が残っていても戻れなくなります。</p>
-        <p data-i18n>金色の星を訪ねると「道案内」で記憶を読み返せます。深く読む選択や、鏡の門で思い出すことが「認識」を育てます。6で最後の賭けが開きます。</p>
-        <p data-i18n>足もとの三つの印は鯨の歌。集めるかどうかは自由です。</p>
-        <p data-i18n>「道案内」から庭へ寄れます。池で「地下に戻る」を押すと、同じ場所で旅の続きを遊べます。</p>
-      </details>
+      <h3 data-i18n>文字と表示</h3>
       <label class="hz-settings-field" for="settings-size"><span data-i18n>本文・選択肢の文字</span>
         <select id="settings-size"><option value="1" data-i18n>標準</option><option value="1.15" data-i18n>大きめ（115%）</option><option value="1.3" data-i18n>大きい（130%）</option></select>
       </label>
@@ -458,32 +404,49 @@
       <p class="hz-settings-hint" data-i18n>OSの視覚効果軽減を使っている場合、文字は常に全文表示になります。</p>
       <label class="hz-settings-sound"><input id="settings-comfort" type="checkbox" aria-describedby="settings-comfort-note"> <span data-i18n>読書優先</span></label>
       <p id="settings-comfort-note" class="hz-settings-hint" data-i18n>文字と操作をくっきり表示し、背景の明滅・揺れを抑えます。文字送りは別の設定です。</p>
+      <details class="hz-settings-hint" open>
+        <summary data-i18n>歩き方</summary>
+        <p data-i18n>地下では、行きたい門を押すと、その手前まで歩きます。「門を通る」で先へ進みます。左の円でも歩けます。</p>
+        <p class="soundings-keys" data-i18n>矢印かWASDで歩く　数字で門へ　門の前でEか↑の長押し　Mで道案内</p>
+        <p data-i18n>●は戻り道、◆は認識です。●を一本使うと、◆がひとつ灯る門があります。増えるものと減るものは、門の前で分かります。引き返すのにも●を一本使い、深くなると、もう引き返せません。●を三本以上残して帰ると、玄関のようすが変わります。</p>
+        <p data-i18n>小さな光のついた物に触れると、記憶がひとつ残り、「道案内」で読み返せます。鏡の門では、今夜見たものを選ぶと◆がひとつ灯り、違うとひとつ消えます。◆が六つ灯れば、夜の終わりに、いちばん深い「核の外周」まで行けます。</p>
+        <p data-i18n>足もとの三つの印は鯨の歌。集めるかどうかは自由です。</p>
+        <p data-i18n>庭では左の円で歩くか、Aidaと石橋へ。橋から池をのぞくと、舟で入江へ出たり、地下へ下りたりできます。池で鯉に触れてから潜ると、その鯉が鯨の歌の一音へ案内します。</p>
+        <p data-i18n>地下からも「道案内」で庭へ寄れます。池で「地下に戻る」を押すと、同じ場所から続けられます。</p>
+      </details>
+      <h3 data-i18n>音</h3>
       <label class="hz-settings-sound"><input id="settings-sound" type="checkbox" checked> <span data-i18n>音を鳴らす</span></label>
       <div class="hz-settings-field">
         <label for="settings-volume"><span data-i18n>音量</span> <output id="settings-volume-value" for="settings-volume" aria-hidden="true">100%</output></label>
         <input id="settings-volume" type="range" min="0" max="100" step="5" value="100" aria-valuetext="100%">
       </div>
-      <p class="hz-settings-hint" data-i18n>庭でも地下でも音が鳴ります。0%で無音です。小さな音量から試してください。</p>
-      <div class="hz-settings-release">
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E89</output></p>
-        <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。周回・認識・痕跡の記憶は残ります。</p>
-        <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
-      </div>
-      <label class="hz-settings-sound"><input id="settings-circuit" type="checkbox" checked aria-describedby="settings-circuit-note"> <span data-i18n>回路による音の気配</span></label>
-      <p id="settings-circuit-note" class="hz-settings-hint" data-i18n>音の間合いと擦れ方、Aidaが紙舟を放す間が少し変わります。オフで固定の応答に戻ります。視覚効果軽減時は無効です。</p>
+      <p class="hz-settings-hint" data-i18n>庭でも地下でも、結末でも鳴ります。0%で無音です。</p>
+      <label class="hz-settings-sound"><input id="settings-circuit" type="checkbox" checked aria-describedby="settings-circuit-note"> <span data-i18n>音にゆらぎをつける</span></label>
+      <p id="settings-circuit-note" class="hz-settings-hint" data-i18n>同じ音でも、返ってくる間や擦れ方が少しずつ変わります。視覚効果軽減のときは、いつも同じです。</p>
       <details class="hz-settings-hint">
-        <summary data-i18n>音の回路と出典</summary>
+        <summary data-i18n>ゆらぎのもとになった回路と出典</summary>
         <p data-i18n>ハエの脚回路の実測配線を10群へ縮約しています。刺激・順応・音への対応は創作です。生きた脳や学習・意識の再現ではありません。</p>
         <p>MaleCNS v1.0 — FlyEM (HHMI Janelia), University of Cambridge, MRC Laboratory of Molecular Biology, Google Research. Extraction: Denis Shiryaev / DesktopFly. Distribution: Apolotary / Fly Lab.</p>
         <p><a href="https://male-cns.janelia.org/download/" target="_blank" rel="noopener noreferrer">MaleCNS</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · <a href="docs/FLY-CIRCUIT-CREDITS.md" target="_blank" rel="noopener noreferrer" data-i18n>変更内容と固定出典</a></p>
       </details>
+      <button id="listen-gate" class="hz-chip" type="button" aria-haspopup="dialog" aria-controls="listening" hidden disabled>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 11v2m4-6v10m4-14v18m4-13v8m4-11v14m4-9v4"/></svg>
+        <span data-i18n>音を聴き比べる</span>
+      </button>
+      <h3 data-i18n>記録とこの版</h3>
+      <div class="hz-settings-release">
+        <p class="hz-settings-hint" data-i18n>夜の数・認識・通った部屋は、このブラウザに残ります。ページを開き直すと、見つけた記憶は消え、設定と庭は元に戻り、下りている途中でも入口から始まります。全部消して初めに戻すには、結末で「降下と記憶の記録」を開き、「すべて忘れる」を押します。</p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E90</output></p>
+        <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。旅の記録は残ります。</p>
+        <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
+      </div>
     </form>
   </dialog>
 
   <dialog id="forget-dialog" class="hz-settings hz-confirm" aria-labelledby="forget-title" aria-describedby="forget-note">
     <form method="dialog">
       <h2 id="forget-title" data-i18n>記憶をすべて忘れますか？</h2>
-      <p id="forget-note" data-i18n>このブラウザに残した周回・認識・痕跡を消します。取り消せません。</p>
+      <p id="forget-note" data-i18n>このブラウザに残した旅の記録（夜の数・認識・通った部屋）を消します。取り消せません。</p>
       <div class="hz-confirm-actions">
         <button class="hz-chip" type="submit" value="cancel" autofocus data-i18n>記憶を残す</button>
         <button class="hz-chip hz-confirm-destructive" type="submit" value="forget" data-i18n>すべて忘れて始める</button>
@@ -498,34 +461,47 @@
     //      (2) runtime script の停止にも期限を置き、再試行へ戻す
     //      (3) takeover が間に合わない／失敗しても、新版の css/js が既に cache にあれば起動する
     //          （自動 update で「URL は旧版・中身は新版」になった controller や、遅い回線での待ち）。
-    //          無ければ再試行を出したまま controllerchange を待ち続け、遅れて activate したら自動 reload。
+    //          無ければ、いまの worker 越しに取れる runtime が新版か確かめて起動する（E90）。それも駄目な時だけ
+    //          再試行を出し、controllerchange を待ち続けて、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e89";
-      const RUNTIME_URL = "slice.js?v=e89";
+      const SW_URL = "sw.js?v=e90";
+      const RUNTIME_URL = "slice.js?v=e90";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
-      const CSS_URL = cssLink ? cssLink.getAttribute("href") : "";
+      const CSS_URL = cssLink ? cssLink.getAttribute("href").split("&")[0] : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;
+      // E90: 版は住所ではなく中身で見る。配信の途中では、新しい住所から前の版の中身が返ることがある。
+      const isCurrent = (url, text) => text.indexOf(url === CSS_URL ? "release " + SW_URL.split("=")[1] : SW_URL) >= 0;
       const gate = document.getElementById("gate");
       const gateButton = document.getElementById("gate-enter");
-      const entryTitle = gateButton?.querySelector("span")?.textContent;
+      const entryTitle = gateButton ? gateButton.querySelector("span").textContent : "";   // E90: ここは古いブラウザでも読める書き方だけにする
       const gateNote = document.getElementById("gate-note");
       let runtimeStarted = false;
       let retryArmed = false;
+      let outdated = false;
+      // E90: 英語の辞書より先に出る言葉だけ、ここに両方置く（日本語を読む設定が一つも無ければ英語）。
+      const japanese = (navigator.languages || [navigator.language || "ja"]).some((tag) => /^ja\b/i.test(tag));
+      const say = (ja, en) => japanese ? ja : en;
+      if (!japanese) { document.documentElement.lang = "en"; if (gateNote) gateNote.textContent = "Loading…"; }
 
       const retryClick = (event) => {
         event.preventDefault();
         event.stopImmediatePropagation();
-        window.location.reload();
+        const again = () => window.location.reload();
+        if (!outdated) return again();
+        // 前の版の中身は、ブラウザが十分ほど控えている。取り直してから開き直す。返事が来なくても、二十秒で開き直す。
+        disarmRetry();
+        window.setTimeout(again, 20000);
+        Promise.all([RUNTIME_URL, CSS_URL].map((url) => fetch(url, { cache: "reload" }).then((res) => res.text()))).then(again, again);
       };
-      const armRetry = (message) => {
+      const armRetry = (message, english) => {
         if (gateNote) {
-          gateNote.textContent = message;
+          gateNote.textContent = english ? say(message, english) : message;
           gateNote.classList.add("is-error");
         }
         if (gate) gate.setAttribute("aria-busy", "false");
         if (!gateButton) return;
         const label = gateButton.querySelector("span");
-        if (label) label.textContent = "再試行";
+        if (label) label.textContent = say("再試行", "Try again");
         gateButton.disabled = false;
         if (retryArmed) return;
         retryArmed = true;
@@ -543,21 +519,38 @@
         }
         if (gateNote) {
           gateNote.classList.remove("is-error");
-          gateNote.textContent = "深度を読み込み中…";
+          gateNote.textContent = say("深度を読み込み中…", "Loading…");
         }
         if (gate) gate.setAttribute("aria-busy", "true");
       };
       window.__hazamaArmRetry = armRetry;
       const failBoot = armRetry;
-      const startRuntime = () => {
+      const startRuntime = (checked) => {
         if (runtimeStarted) return;
         runtimeStarted = true;
-        const script = document.createElement("script");
-        script.src = RUNTIME_URL;
-        const stalled = window.setTimeout(() => failBoot("起動データを読み込めません。再試行してください。"), 20000);
-        script.onload = () => { window.clearTimeout(stalled); disarmRetry(); };
-        script.onerror = () => { window.clearTimeout(stalled); failBoot("起動データを読み込めません。再試行してください。"); };
-        document.body.appendChild(script);
+        // E90: 遅い回線では20秒で届かないことがある。読み込みは続いているので、失敗とは言わない。
+        const stalled = window.setTimeout(() => failBoot(say("通信がゆっくりです。このまま待つか、再試行してください。", "The connection is slow. Keep waiting, or try again.")), 20000);
+        const run = () => {
+          const script = document.createElement("script");
+          script.src = RUNTIME_URL;
+          script.onload = () => {
+            window.clearTimeout(stalled); disarmRetry();
+            if (!window.__hz) failBoot(say("このブラウザでは動かせません。新しいブラウザで開いてください。", "This browser cannot run Hazama. Please open it in a newer one."));
+          };
+          script.onerror = () => { window.clearTimeout(stalled); failBoot(say("起動データを読み込めません。再試行してください。", "Hazama could not load. Please try again.")); };
+          document.body.appendChild(script);
+        };
+        if (checked || typeof fetch !== "function") return run();
+        // E90: 版を見張る worker がまだいない訪問では、始める前に中身の版を読む（ブラウザの控えに入るので、二度は運ばない）。
+        //      前の版の runtime が新しい画面で動くと、言葉も択も出ない部屋に入ってしまう。読めなければ、これまでどおり始める。
+        const read = (url) => fetch(url).then((res) => res.ok ? res.text() : "").then((text) => !text || isCurrent(url, text)).catch(() => true);
+        // 見た目のほうは、もう一つの住所で届いていることがある。元の住所の返事を待ちつづけて、始まりを止めない。
+        const look = new Promise((done) => { window.setTimeout(() => done(true), 4000); read(CSS_URL).then(done); });
+        Promise.all([read(RUNTIME_URL), look]).then((current) => {
+          if (current.every(Boolean)) return run();
+          window.clearTimeout(stalled); outdated = true;
+          failBoot(say("更新の途中です。少し待って再試行してください。", "Hazama is being updated. Wait a moment, then try again."));
+        });
       };
 
       let current = null;
@@ -569,11 +562,11 @@
         return;
       }
       if (current.scriptURL === expectedController) {
-        startRuntime();
+        startRuntime(true);
         return;
       }
 
-      if (gateNote) gateNote.textContent = "更新を確認中…";
+      if (gateNote) gateNote.textContent = say("更新を確認中…", "Checking for a new version…");
       let settled = false;
       const finish = (callback) => {
         if (settled) return;
@@ -590,19 +583,49 @@
       };
       const cachedShell = () => {
         if (!("caches" in window) || !CSS_URL) return Promise.resolve(false);
-        return Promise.all([caches.match(RUNTIME_URL), caches.match(CSS_URL)])
-          .then((hits) => hits.every(Boolean))
+        return Promise.all([RUNTIME_URL, CSS_URL].map((url) => caches.match(url).then((hit) => hit ? hit.text() : "").then((text) => isCurrent(url, text))))
+          .then((current) => current.every(Boolean))
           .catch(() => false);
       };
-      const giveUp = () => cachedShell().then((ready) => {
+      // E90: 新しい worker が入りきらなくても、いまの worker 越しに同じ版の runtime と見た目が届くなら始める。
+      //      版の付いた URL を見ない大昔の worker は古い中身を返すので、中に書かれた版で見分ける。
+      let given = null;   // 前の版の中身で返ってきたもの（住所と、その札）
+      const freshRuntime = () => {
+        if (gateNote) gateNote.textContent = say("通信がゆっくりです。読み込みを続けています…", "The connection is slow. Still loading…");
+        const late = new Promise((resolve) => window.setTimeout(resolve, 30000, false));
+        const both = Promise.all([RUNTIME_URL, CSS_URL].map((url) => fetch(url).then((res) => (res.ok ? res.text() : Promise.resolve("")).then((text) => {
+          if (isCurrent(url, text)) return true;
+          given = { url: url, tag: res.headers.get("etag") };
+          return false;
+        })))).then((current) => current.every(Boolean));
+        return Promise.race([both, late]).catch(() => false);
+      };
+      // E90: 導入に失敗し続ける端末を締め出さない。通信で始められると確かめてから古い登録を外す（次の再試行は通信から）。
+      //      確かめている間に新しい worker が入っていたら、外さない。配信がまだ前の版を渡しているあいだも、外さない。
+      const letGo = () => navigator.serviceWorker.getRegistration().then((reg) => {
+        if (!reg || reg.waiting) return;
+        if (reg.installing) return reg.installing.addEventListener("statechange", (e) => { if (e.target.state === "redundant") letGo(); });
+        return fetch(given ? given.url : RUNTIME_URL, { method: "HEAD", cache: "no-store" })
+          .then((res) => res.ok && !(given && given.tag && given.tag === res.headers.get("etag")) && !reg.installing && !reg.waiting && !(reg.active && reg.active.scriptURL === expectedController) && reg.unregister())
+          .then((gone) => gone && caches.keys())   // E90: 使えなくなった保存分も空け、次の導入に場所を譲る
+          .then((keys) => Promise.all((keys || []).filter((key) => key.startsWith("hazama-pwa-")).map((key) => caches.delete(key))));
+      }).catch(() => {});
+      const giveUp = () => cachedShell().then((ready) => ready || settled || freshRuntime()).then((ready) => {
         if (settled) return;
-        if (ready) return finish(() => { disarmRetry(); startRuntime(); });
-        failBoot("更新を適用できません。通信を確認して再試行してください。");
+        if (ready) return finish(() => { disarmRetry(); startRuntime(true); });
+        failBoot(say("更新を適用できません。通信を確認して再試行してください。", "The update did not arrive. Check your connection and try again."));
+        letGo();
       });
       const timeoutId = window.setTimeout(giveUp, 10000);
       navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+      // E90: 新しい版がもう保存されていれば、交代を待たずに始める。
+      cachedShell().then((ready) => { if (ready) giveUp(); });
       navigator.serviceWorker.register(SW_URL, { scope: "./", updateViaCache: "none" })
-        .then(onControllerChange)
+        .then((reg) => {
+          const incoming = reg.installing;
+          if (incoming) incoming.addEventListener("statechange", () => { if (incoming.state === "redundant") giveUp(); });
+          onControllerChange();
+        })
         .catch(giveUp);
     })();
   </script>
