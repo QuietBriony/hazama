@@ -64,12 +64,8 @@ for (const step of steps) {
 
 let pass = 0;
 let fail = 0;
-let skip = 0;
 for (const result of results) {
-  const skipped = result.optionalSkip && /\bSKIP\b/i.test(result.output);
-  if (result.code === 0 && skipped) {
-    skip += 1;
-  } else if (result.code === 0) {
+  if (result.code === 0) {
     pass += 1;
   } else {
     fail += 1;
@@ -78,10 +74,9 @@ for (const result of results) {
 
 console.log("\nHazama check summary");
 for (const result of results) {
-  const skipped = result.optionalSkip && /\bSKIP\b/i.test(result.output);
-  const status = result.code === 0 ? (skipped ? "SKIP" : "PASS") : "FAIL";
+  const status = result.code === 0 ? "PASS" : "FAIL";
   console.log(`- ${status}: ${result.name} (${Math.round(result.durationMs / 100) / 10}s)`);
 }
-console.log(`${pass} PASS / ${fail} FAIL / ${skip} SKIP`);
+console.log(`${pass} PASS / ${fail} FAIL`);
 
 if (fail > 0) process.exit(1);

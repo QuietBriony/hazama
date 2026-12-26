@@ -4,13 +4,13 @@ import vm from "node:vm";
 
 const slice = readFileSync(new URL("../slice.js", import.meta.url), "utf8");
 const audioStart = slice.indexOf("  const Audio = (() => {");
-const audioEnd = slice.indexOf("\n  // ---------- 手続き的曼荼羅", audioStart);
+const audioEnd = slice.indexOf("\n  // ---------- 音の裂け", audioStart);
 assert.ok(audioStart >= 0 && audioEnd > audioStart, "production Audio IIFE must be extractable");
 const audioSource = slice.slice(audioStart, audioEnd).replace(/^  /gm, "");
 
 class FakeParam {
   constructor(value = 0) { this.value = value; }
-  setTargetAtTime(value) { assert.ok(Number.isFinite(value)); this.value = value; }
+  setTargetAtTime(value) { assert.ok(Number.isFinite(value)); this.value = value; this.goal = value; }
   setValueAtTime(value) { assert.ok(Number.isFinite(value)); this.value = value; }
   linearRampToValueAtTime(value) { this.setValueAtTime(value); }
   exponentialRampToValueAtTime(value) { assert.ok(value > 0); this.setValueAtTime(value); }
@@ -38,6 +38,7 @@ class FakeOscillator extends FakeNode {
   }
   start(at) { this.started = true; this.startAt = at; }
   stop(at) { this.stopped = true; this.stopAt = at; }
+  setPeriodicWave(wave) { this.wave = wave; }
   addEventListener(event,fn) { if (event==="ended") this.end=fn; }
 }
 
@@ -85,6 +86,7 @@ export function createHarness({ coarse = false, reduced = false, resume = "immed
       this.state = "suspended";
       this.destination = new FakeNode("destination");
       this.oscillators = [];
+      this.filters = [];
       this.compressors = [];
       this.convolvers = [];
       this.bufferSources = [];
@@ -96,7 +98,8 @@ export function createHarness({ coarse = false, reduced = false, resume = "immed
       this.compressors.push(node);
       return node;
     }
-    createBiquadFilter() { return new FakeFilter(); }
+    createBiquadFilter() { const node = new FakeFilter(); this.filters.push(node); return node; }
+    createPeriodicWave(real, imag) { return Array.from(imag); }
     createConvolver() {
       const node = new FakeConvolver();
       this.convolvers.push(node);
@@ -186,7 +189,7 @@ quietStart.audio.dispose();
 const light = createHarness({ coarse: true });
 light.audio.start();
 assert.equal(light.audio.tier, "light");
-assert.equal(light.contexts[0].oscillators.length, 4, "light creates three drones and one LFO");
+assert.equal(light.contexts[0].oscillators.length, 5, "light creates four audible drones and one LFO");
 assert.equal(light.contexts[0].convolvers[0].buffer.length, 80, "light uses the 0.8 second IR budget");
 assert.equal(light.timers.size, 1);
 light.document.hidden = true;
@@ -214,11 +217,12 @@ light.audio.dispose();
 const reduced = createHarness({ reduced: true });
 reduced.audio.start();
 assert.equal(reduced.audio.tier, "static");
-assert.equal(reduced.contexts[0].oscillators.length, 0, "static creates no continuous oscillators");
+assert.equal(reduced.contexts[0].oscillators.length, 5, "static keeps the steady tone, without the wobble or the beating voice");
+assert.ok(reduced.contexts[0].oscillators.every(o => o.frequency.value > 1), "static creates no LFO");
 assert.equal(reduced.contexts[0].convolvers.length, 0, "static creates no IR");
 assert.equal(reduced.timers.size, 0, "static creates no automatic pulse timer");
 reduced.audio.pulseOnce(1);
-assert.equal(reduced.contexts[0].oscillators.length, 1, "static keeps the explicit pulse without the old scale accent");
+assert.equal(reduced.contexts[0].oscillators.length, 6, "static keeps the explicit pulse without the old scale accent");
 reduced.audio.dispose();
 
 // Ground and underground must share a single context and the same mute/visibility gate.
@@ -263,6 +267,92 @@ assert.equal(engine.chime(852), false);
 assert.equal(courtyard.timers.size, 1, "underground pulse resumes once");
 assert.equal(courtyard.contexts.length, 1);
 engine.dispose();
+
+// E90: a small speaker hears the bed an octave up, above its lowest partial.
+for (const [options, ratios, octave] of [[{}, [.5,1,1.5,2.01,2.99,1.06], 1], [{coarse:true}, [1,1.5,2.01,2.99], 2],
+  [{reduced:true}, [.5,1,1.5,2.01,2.99], 1], [{reduced:true,coarse:true}, [1,1.5,2.01,2.99], 2]]) {
+  const h = createHarness(options); await h.audio.start();
+  const bed = () => h.contexts[0].oscillators.filter(o => o.frequency.value > 1).slice(0, ratios.length).map(o => o.frequency.value);
+  assert.deepEqual(bed(), ratios.map(r => 116 * octave * r));
+  h.audio.update(1, 1, 1);
+  assert.deepEqual(bed(), ratios.map(r => 76 * octave * r));
+  h.audio.dispose();
+}
+// E90: cutting a phrase holds the level it has reached; a note still to come stays silent.
+for (const native of [true, false]) {
+  const h = createHarness(), a = h.audio, log = [];
+  a.setGarden(true); await a.start();
+  a.forestSong(528, song);
+  const notes = h.contexts[0].oscillators.slice(-4).map(o => o.connections[0].gain);
+  for (const gain of notes) {
+    gain.value = .013;
+    if (native) gain.cancelAndHoldAtTime = () => log.push("hold");
+    gain.cancelScheduledValues = () => log.push("cancel");
+    gain.setValueAtTime = v => log.push(v);
+  }
+  a.stopForest();
+  assert.deepEqual(log, native ? ["hold","hold","hold","hold"] : Array(4).fill(["cancel", .013]).flat());
+  assert.ok(notes.every(g => g.goal === 0), "then it fades");
+  a.dispose();
+}
+assert.ok((slice.match(/gain\.value ?= ?0;/g) || []).length >= 5, "a gain scheduled for later never starts at 1");
+// E90: the gate, a mistake, the heart and the ending.
+for (const coarse of [false, true]) {
+  const h = createHarness({ coarse }), a = h.audio;
+  assert.equal(a.gate(528), false);
+  await a.start();
+  const ctx = h.contexts[0], master = ctx.compressors[0], voices = () => ctx.oscillators.length;
+  const level = () => ctx.filters[0].connections[0].connections[0].gain.goal;
+  assert.ok(a.gate(528)); assert.equal(ctx.oscillators.at(-1).frequency.value, 528);
+  assert.equal(ctx.oscillators.at(-1).connections[0].connections[0], master);
+  a.toggle(); assert.equal(a.gate(528), false, "no gate note while muted"); await a.toggle();
+  a.update(1, 1, 1);
+  const goal = ctx.filters[0].frequency.value;
+  ctx.filters[0].frequency.value = 1500; // still on its way
+  a.glitchHit(.8);
+  assert.equal(ctx.filters[0].frequency.value, goal, "a tear returns to the target, not to a value on the way");
+  let noise = ctx.bufferSources.length;
+  assert.ok(a.respond("mistake"));
+  a.glitchHit(.8, true); assert.equal(ctx.bufferSources.length, noise, "stray noise waits after a mistake");
+  ctx.currentTime += 1.6;
+  a.glitchHit(.8, true); assert.equal(ctx.bufferSources.length, ++noise);
+  // The heart: never faster than 700 ms, two rests in every ten.
+  a.setCircuitEnabled(false);
+  const [pulse] = h.timers.values(), before = voices();
+  assert.equal(pulse.delay, 700);
+  for (let i = 0; i < 40; i++) pulse.callback();
+  assert.equal(voices() - before, 32);
+  // Small steps of pressure still reach the heart.
+  for (let d = 100; d >= 0; d -= 4) a.update(1, d / 100, 1);
+  assert.ok([...h.timers.values()][0].delay > 1100);
+  for (const attuned of [true, false]) {
+    a.update(1, 1, 1);
+    const loud = level(); let n = voices();
+    a.breath(attuned, 396);
+    assert.ok(level() < loud / 4, "the ground draws back");
+    assert.equal(h.timers.size, 0, "the heart stops");
+    const three = ctx.oscillators.slice(n);
+    assert.deepEqual(three.map(o => o.frequency.value), attuned ? [594,495,396] : [396,495,594]);
+    assert.ok(three[2].startAt - three[1].startAt > .8 && three[1].startAt - three[0].startAt > .8, "one after another, no chord");
+    noise = ctx.bufferSources.length;
+    a.glitchHit(.8, true); assert.equal(ctx.bufferSources.length, noise);
+    a.toggle(); await a.toggle(); a.setGarden(true); a.setGarden(false);
+    assert.ok(level() < loud / 4 && h.timers.size === 0, "mute or a visit to the garden does not wake it");
+    a.pulseOnce(1);
+    assert.ok(level() > .2 && h.timers.size === 1, "going down again restores everything");
+  }
+  a.breath(true); assert.equal(ctx.oscillators.at(-1).frequency.value, 528, "no garden: 528");
+  a.update(0, 0, 0); assert.ok(level() > .2 && h.timers.size === 1);
+  a.dispose();
+}
+{
+  const block = slice.match(/    function finishWalk\(\) \{[\s\S]*?\n    \}/)[0], heard = [];
+  const box = { player: {}, describe() {}, ripen() {}, landFocus: false, hunt: { hz: 396 }, Audio: { gate: hz => heard.push(hz) }, doors: [{}, { locked: true }] };
+  vm.createContext(box); vm.runInContext("var target, stops, near;" + block, box);
+  for (const [i, near] of [[0, 0], [1, 1], [0, -1]]) { box.target = { kind: "gate", i }; box.near = near; box.finishWalk(); }
+  box.target = { kind: "floor" }; box.near = 0; box.finishWalk();
+  assert.deepEqual(heard, [396], "only on arrival at an open gate");
+}
 
 // Compare the actual first drop from a canal, including every oscillator
 // start. Three hearings must never enter the three-note whale branch.

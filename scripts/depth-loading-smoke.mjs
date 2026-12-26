@@ -9,14 +9,14 @@ const production = source.match(/  async function loadData\(\) \{[\s\S]*?\n  \}/
 assert.ok(production, "production depth loader exists");
 const data = { start: "zero", nodes: { zero: { lines: [], choices: [] } } };
 
-function harness(mode = "success") {
+function harness(mode = "success", worker) {
   let now = 0, timerId = 0, signal, requested, options;
   const timers = new Map();
   const stalled = () => signal?.aborted ? Promise.reject(signal.reason) : new Promise((resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
   const context = vm.createContext({
-    DATA: null, AbortController,
+    DATA: null, AbortController, ...worker && { navigator: worker },
     window: {
       setTimeout(fn, delay) { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
       clearTimeout(id) { timers.delete(id); }
@@ -25,7 +25,7 @@ function harness(mode = "success") {
       requested = url; options = init; signal = init.signal;
       if (mode === "headers") return stalled();
       if (mode === "network") return Promise.reject(new Error("Connection lost"));
-      return Promise.resolve({ ok: mode !== "http", status: mode === "http" ? 503 : 200,
+      return Promise.resolve({ ok: mode !== "http", status: mode === "http" ? 503 : 200, url: "https://example.test/hazama/" + (mode === "older" ? "depths-shell.json?v=e0" : url),
         json() {
           if (mode === "body") return stalled();
           if (mode === "json") return Promise.reject(new SyntaxError("Incomplete JSON"));
@@ -65,7 +65,8 @@ for (const mode of ["headers", "body"]) {
   assert.equal(h.timers.size, 0, `${mode}: recovery cleans its deadline`);
 }
 
-for (const mode of ["network", "http", "json", "schema"]) {
+// "older": the previous release's worker answers a failed request with the rooms it still keeps.
+for (const mode of ["network", "http", "json", "schema", "older"]) {
   const h = harness(mode);
   await assert.rejects(h.load());
   assert.equal(h.context.DATA, null, `${mode}: failed validation cannot install data`);
@@ -77,7 +78,12 @@ for (const mode of ["network", "http", "json", "schema"]) {
 const h = harness();
 await h.load();
 assert.equal(h.context.DATA, data, "valid data is installed");
-assert.equal(h.options.cache, "no-store", "depth requests preserve the freshness policy");
+assert.equal(h.options.cache, "no-cache", "the rooms are asked for afresh, and still kept for the service worker");
+// During an update the incoming worker asks for the same address. Sharing the browser's copy would mean waiting for its request, even one that never ends.
+for (const [worker, cache] of [[{}, "no-cache"], [{ serviceWorker: { controller: null } }, "no-cache"], [{ serviceWorker: { controller: {} } }, "no-store"], [{ get serviceWorker() { throw new Error("SecurityError"); } }, "no-cache"]]) {
+  const visit = harness("success", worker);
+  await visit.load(); assert.equal(visit.options.cache, cache);
+}
 assert.match(h.requested, /^depths-shell\.json\?v=/, "the versioned local data source is preserved");
 assert.equal(h.timers.size, 0, "success cleans its deadline");
 h.advance(10000);

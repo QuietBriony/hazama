@@ -31,7 +31,7 @@ function harness(reduced = false) {
     querySelector(key) { return this[key] ||= new Element(); }
     scrollIntoView() {}
     click() { if(!this.disabled)this.emit("click"); }
-    close() { this.open=false;this.emit("close"); }
+    close() { if(!this.open)return;this.open=false;this.emit("close"); }
     showModal() { this.open = true; calls.push("modal"); }
     focus() { this.focused = true; }
   }
@@ -55,7 +55,7 @@ function harness(reduced = false) {
   const context = vm.createContext({
     $, document, window: new Element(), Audio: audio, REDUCED: reduced, entered: false,
     Preferences: { textScale: 1, fullText: false, sound: true, readingComfort: false }, Follow: { release() {} },
-    syncReadingControl() {}, Mandala: { refresh() {}, comfort() {} },
+    syncReadingControl() {}, calmed() { context.settled = (context.settled || 0) + 1; },
     localStorage: new Proxy({}, { get() { throw new Error("settings must not access storage"); } })
   });
   context.window.location = { reload() { calls.push("reload"); } };
@@ -71,6 +71,7 @@ assert.equal(h.$("settings-size").value, "1");
 assert.equal(h.$("settings-reading").value, "reveal");
 assert.equal(h.$("settings-comfort").checked, false, "reading focus is opt-in");
 assert.equal(h.$("settings-circuit").checked, true);
+assert.equal(h.$("listen-gate").hidden, false, "E90: the comparison of sounds is offered here, from the cover");
 for (const enabled of [false, true]) {
   h.$("settings-circuit").checked = enabled; h.$("settings-circuit").emit("change");
   assert.equal(h.audio.circuitEnabled, enabled);
@@ -84,6 +85,7 @@ for (const enabled of [true, false, true]) {
   assert.equal(h.finishCount, 0, "reading focus must not skip the current text");
   assert.equal(h.audio.playing, false, "reading focus must not start audio");
 }
+assert.equal(h.context.settled, 3, "a room already on the screen settles, or moves again, at once");
 assert.equal(h.$("settings-volume-value").textContent, "100%");
 h.$("settings-gate").emit("click");
 assert.deepEqual(h.calls, ["modal"], "reopening an open modal is harmless and never starts audio");
@@ -161,7 +163,7 @@ for(const side of [0,1]){
   assert.ok($("listen-walk").hidden && choices.every(b=>b.disabled && !b.textContent));
   a.click();
   document.hidden=true;document.emit("visibilitychange");document.hidden=false;
-  b.click();clips[0].end(true);clips[1].end(true);
+  clips[0].end(true);b.click();clips[0].end(true);clips[1].end(true);
   assert.equal(reveal.disabled,true,"the hidden clip did not count");
   a.click();clips[2].end(true);
   assert.deepEqual(clips.map(c=>c.variable),[side===0,side===1,side===0]);
@@ -176,6 +178,11 @@ for(const side of [0,1]){
   assert.ok(reveal.disabled && a.small.hidden && b.small.hidden && $("listen-answer").hidden);
   $("listen-close").click();
   audio.volume=0;
+  // E90: the comparison is opened from the settings. One dialog gives way to the other, and closing lands on the opener.
+  $("settings-gate").click();$("listen-gate").click();
+  assert.ok($("listening").open && !$("settings-dialog").open);
+  $("settings-gate").focused=false;$("listen-close").click();
+  assert.ok($("settings-gate").focused);
   $("listen-gate").click();
   assert.ok(a.disabled && b.disabled && !$("listen-settings").hidden);
   $("listen-settings").click();
@@ -196,5 +203,25 @@ for(const side of [0,1]){
   choices[0].click(); choices[1].click();
   assert.ok(!$("listening").open);
   assert.deepEqual(starts,[side===0?"fly":"fixed"]);
+  context.entered=true;$("settings-gate").click();
+  assert.ok($("listen-gate").hidden,"a night under way is not left for a comparison");
+  $("listen-gate").click();assert.ok(!$("listening").open);
+}
+// E90: what the stylesheet promises to people who read in other ways: forced colours, the easy reading, an English cover
+// that has not got its words yet, and the marks on the walk, which answer a tap.
+{
+  const sheet = readFileSync(new URL("../slice.css", import.meta.url), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
+  const forced = sheet.match(/@media \(forced-colors:active\) \{\n[\s\S]*?\n\}/)[0];
+  const says = (css, selector) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, names]) => names.split(/,(?![^(]*\))/).some((name) => name.trim() === selector)).map(([, , rules]) => rules).join(";").replace(/\s+/g, "");
+  for (const [css, rule, ...selectors] of [
+    [forced, "box-shadow:none!important", ".hz-choice", ".hz-choice *"],
+    [forced, "background:ButtonFace!important", "#hollow-recall", "#inlet > header > button", '#inlet-sea > button[id^="isle"]', "#stroll-inlet > span", "#stroll-board", ".hz-knot-open", "#stroll-chimes svg"],
+    [forced, "border:1pxsolidButtonText!important", ":is(#path-sound,#path-close,#path-back,#path-hear)"],
+    [forced, "forced-color-adjust:none", '#passage[data-mode="station"] #path-frame::before', '#passage[data-mode="station"] #path-frame::after'],
+    [sheet, "transform:none", "body.reading-comfort #hollow-line[data-who]", "body.reading-comfort .hz-line.foreign::after"],
+    [sheet, "visibility:hidden", 'html:lang(en) .hz-gate[aria-busy="true"] :is(.hz-gate-sub,#gate-enter,.hz-gate-settings)'],
+    [sheet, "pointer-events:auto", "#hollow-ways"],
+    [sheet, "grid-row:3", ".hz-choice > .fx.noted"]
+  ]) for (const selector of selectors) assert.ok(says(css, selector).includes(rule), `${selector} { ${rule} }`);
 }
 console.log("reading-settings smoke PASS (reading focus, bounds, modal focus, silent blind pairs, volume/mute sync, reduced motion)");

@@ -106,13 +106,12 @@ function embed(file) {
 }
 for (const file of [...pitches, ...new Set([...source.matchAll(/\{ art: "(\w+)", hz:/g)].map(m => m[1]))]) embed("assets/gardens/" + file + ".webp");
 for (const [, view] of read("index.html").matchAll(/data-view="([\w-]+)"/g)) embed("assets/gardens/" + view + ".webp");
-for (const stage of ["drift", "bottom", "surfaced", "omega"]) {
-  for (const suffix of ["", "-b"]) embed("assets/hazama-descent-" + stage + suffix + ".webp");
-}
 let html = read("index.html").replace(/^\s*<link rel="(?:manifest|icon|apple-touch-icon)"[^>]*>/gm, "");
-html = html.replace(/(data-)?src="(assets\/[\w/-]+\.webp)"/g, (_, lazy, name) => {
+// The title waits in a <source> for wide screens.
+const waiting = { "data-src": "data-src", src: "data-immediate", srcset: "data-wide" };
+html = html.replace(/(data-src|src|srcset)="(assets\/[\w/-]+\.webp)"/g, (_, kind, name) => {
   embed(name);
-  return (lazy ? "data-src" : "data-immediate") + '="' + name + '"';
+  return waiting[kind] + '="' + name + '"';
 });
 const backgrounds = [];
 const style = read("slice.css").replace(/url\("(assets\/[\w/-]+\.webp)"\)/g, (_, name) => {
@@ -121,9 +120,6 @@ const style = read("slice.css").replace(/url\("(assets\/[\w/-]+\.webp)"\)/g, (_,
 }) + (before ? compareCSS : "");
 html = html.replace(/<link rel="stylesheet"[^>]*>/, () => "<style>" + style + "</style>");
 let js = replaceOne(source, "  registerSlicePWA();", "");
-js = replaceOne(js, 'base.src = "assets/hazama-descent-entry-e47.webp"', 'base.src = artFiles["assets/hazama-descent-entry-e47.webp"]');
-js = replaceOne(js, 'const next = "assets/hazama-descent-" + img.dataset.stage + suffix + ".webp";',
-  'const next = artFiles["assets/hazama-descent-" + img.dataset.stage + suffix + ".webp"];');
 js = replaceOne(js, 'id => "assets/gardens/" + id + ".webp"', 'id => artFiles["assets/gardens/" + id + ".webp"]');
 if (before) {
   const chime = js.match(/function chime\(hz\) \{\s+const cue = gardenCues\.find\(/)?.[0];
@@ -137,10 +133,12 @@ const json = { "depths-shell.json": JSON.parse(read("depths-shell.json")), "loca
 const inline = "(() => {const artFiles=" + jsValue(assets) + ", books=" + jsValue(json) +
   ";" + jsValue(backgrounds) + ".forEach((name,i)=>document.documentElement.style.setProperty('--picture-'+(i+1), 'url('+artFiles[name]+')'));" +
   "document.querySelectorAll('img[data-src]').forEach(img=>img.dataset.src=artFiles[img.dataset.src]);" +
+  "document.querySelectorAll('source[data-wide]').forEach(wide=>wide.srcset=artFiles[wide.dataset.wide]);" +
   "document.querySelectorAll('img[data-immediate]').forEach(img=>img.src=artFiles[img.dataset.immediate]);" +
   ";const fetch=async url=>{const data=books[url.split('?')[0]];return {ok:!!data,json:async()=>data}};\n" + js + "\n})();";
 html = html.replace(/<script>[\s\S]*?<\/script>/, () => "<script>" + inline.replace(/<\/script/gi, "<\\/script") + "</script>");
 assert.ok(html.includes("const artFiles=") && html.includes("<style>"));
+assert.ok(!/\s(?:src|srcset)="assets\//.test(html), "No picture may stay outside the single file.");
 const out = resolve(root, "output/namima");
 mkdirSync(out, { recursive: true });
 const file = resolve(out, before ? "Hazama-Listen.html" : "Hazama-Gardens.html");

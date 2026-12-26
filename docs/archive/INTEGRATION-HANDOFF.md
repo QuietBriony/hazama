@@ -1,3 +1,4 @@
+旧実装の記録。現行の説明ではない。
 # INTEGRATION-HANDOFF.md — コア移植の引き継ぎ（次セッション用）
 
 統合フェーズ（slice→本体エンジン畳み込み）の作業引き継ぎ。
@@ -77,7 +78,7 @@ node smoke 7本緑（startup は既知の /tmp 環境 FAIL）・全コミット 
 統合フェーズ（slice→本体エンジン畳み込み）の作業引き継ぎ。**データ層＋認識ゲートのモデルまで完了・全 smoke 緑**。
 残りは **engine のコア移植（depthMeta 描画／アート・音／認識UI）＋ version bump＋startup smoke 移行＋別プレビュー**。
 
-- 上位: [INTEGRATION.md](INTEGRATION.md)（全体設計・段階）／[M2-spine.md](M2-spine.md) §7（slice 由来の各機能）。
+- 上位: [INTEGRATION.md](INTEGRATION.md)（全体設計・段階）／[M2-spine.md](../M2-spine.md) §7（slice 由来の各機能）。
 - ブランチ **`claude/integration`**（`claude/m2-spine` 由来）。**master / 本番 / 現Codex公開 / 既存 slice プレビューは無変更**。
 - 確定方針（ユーザー）: §3 方針β／§5 認識ゲート（ゲーム性残す・ハード・表層中立）／§8 smoke は実態へ移行／
   プレビュー別口／核=創作B。難易度は **可変パラメータ**（`HazamaGateRun.tuning`）。

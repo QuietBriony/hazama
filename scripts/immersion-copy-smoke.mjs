@@ -9,15 +9,18 @@ const js = read("slice.js"), css = read("slice.css"), html = read("index.html");
 const variants = js.match(/  const NODE_VARIANTS = (\{[\s\S]*?\n  \});/)?.[1];
 const sign = js.match(/  function crossroadsSign\(choices, cycle, visits\) \{[\s\S]*?\n  \}/)?.[0];
 const cycle = js.match(/  function applyCycle\(id, base\) \{[\s\S]*?\n  \}/)?.[0];
+const once = js.match(/  const TOLD_ONCE = .*/)?.[0];
 const hash = js.match(/  function hashStr\(s\) \{[^\n]+\}/)?.[0];
 const random = js.match(/  function mulberry32\(a\) \{[\s\S]*?\n  \}/)?.[0];
-assert.ok(variants && sign && cycle, "exercise actual production copy, not a second implementation");
+const margin = js.match(/  const SCRAWL_TIERS = \[[\s\S]*?\n  function unwritten\([\s\S]*?\n  \}/)?.[0];
+const visitor = [/  function worldSeed\(\) \{[\s\S]*?\n  \}/, /  const Drift = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/, /  function maybeForeignDrift\([\s\S]*?\n  \}/]
+  .map(part => js.match(part)?.[0]).join("\n");
+assert.ok(variants && sign && cycle && margin && visitor, "exercise actual production copy, not a second implementation");
 const context = vm.createContext({
   state: { cycle: 0, visits: {} },
-  pickR: (rng, values) => values[Math.floor(rng() * values.length)],
-  scrawlTier: () => 0, SCRAWL_TIERS: [["（これ、まえも読んだ）"]]
+  pickR: (rng, values) => values[Math.floor(rng() * values.length)], tr: text => text
 });
-vm.runInContext(`${hash}; ${random}; ${sign}; const NODE_VARIANTS = ${variants}; ${cycle}; globalThis.applyCycle = applyCycle;`, context);
+vm.runInContext(`${hash}; ${random}; ${margin}; ${visitor}; ${sign}; const NODE_VARIANTS = ${variants}; ${once}; ${cycle}; globalThis.applyCycle = applyCycle;`, context);
 const original = JSON.stringify(data);
 for (const loop of [0, 1, 2, 7]) {
   for (const visits of [1, 2, 9]) {
@@ -34,13 +37,49 @@ for (const loop of [0, 1, 2, 7]) {
     }
   }
 }
+// E90: the hand in the margin claims an earlier reading only in a room that was entered before.
+for (const visits of [1, 2]) {
+  const again = Object.keys(data.nodes).filter(id => {
+    vm.runInContext("handwriting.pages.clear()", context);   // each room as if it were the first with a line that night
+    context.state = { cycle: 1, visits: { [id]: visits } };
+    return context.applyCycle(id, data.nodes[id]).lines.some(line => /まえも読んだ|まえと同じ|また、ここ|帰り道でいつも/.test(line.t));
+  });
+  assert.equal(again.length > 0, visits > 1, `visit ${visits}: ${again}`);
+}
+// E90: the margin speaks three times a night at the most and never in two rooms running, so that it is still read.
+// One line in a room, a visitor's included. No line comes twice in a night, but a reopened page keeps its own.
+{
+  const hand = page => page.lines.filter(line => line.who === "scrawl"), rooms = Object.keys(data.nodes);
+  let entered = 0, marked = 0, visitors = 0, early = 0;
+  for (let night = 1; night < 13; night++) for (const road of [/^[B-Y]$/, /_soma$/, /_reso$/, /_casc$/, /_other$/]) {
+    const written = [], at = []; let own = 0;
+    vm.runInContext("handwriting.pages.clear()", context);
+    for (const [depth, id] of ["zero", "A", ...rooms.filter(id => road.test(id)), "Z", "Omega", "reborn"].entries()) {
+      context.state = { cycle: night, visits: { [id]: 1 }, rank: depth, legacy: { cycles: night, maxRank: 20, surfaceBounces: 0 } };
+      const page = context.applyCycle(id, data.nodes[id]), lines = hand(page);
+      assert.deepEqual(hand(context.applyCycle(id, data.nodes[id])), lines, "a reopened page keeps its line: " + id);
+      const seen = hand(context.maybeForeignDrift(id, page));
+      assert.ok(seen.length < (id === "Omega" ? 1 : 2), "a crowded margin in " + id);
+      written.push(...seen.map(line => line.t));
+      if (seen.length) { assert.ok(at.at(-1) !== depth - 1, "two rooms running in night " + night + ": " + id); at.push(depth); }
+      entered++; own += lines.length; marked += seen.length; visitors += seen.length - lines.length;
+    }
+    assert.ok(at.length <= 3 && own <= 2, "night " + night + " leaves no room for a visitor: " + [own, at.length]);
+    assert.equal(new Set(written).size, written.length, "night " + night + " repeats itself: " + written);
+    if (at[0] < 2) early++;
+  }
+  assert.ok(early < 36, "the hand comes somewhere on the way, not at the door every night: " + early + " of 60");
+  assert.ok(visitors && marked > entered * .1 && marked < entered * .35, marked + " of " + entered);
+}
 const english = JSON.parse(read("locales/en.json")).strings;
 // A replay can be reached at either ending, including from a saved spiral that skipped a path.
+// E90: it invites to a road not walked yet, and to the water first.
 for (const [cycle, visited, expected, cue] of [
-  [0, [], "B", "月"],
+  [0, [], "B_reso", "石"],
   [1, ["B_soma"], "B_reso", "石"],
-  [2, ["B_soma"], "B_casc", "砂"],
-  [3, ["B_reso"], "B_other", "影"],
+  [1, ["B", "B_soma", "B_reso", "B_casc"], null, "手を離"], // the fifth road is still sealed
+  [2, ["B", "B_soma", "B_reso", "B_casc"], "B_other", "影"],
+  [3, ["B_reso"], "B", "月"],
   [4, ["B", "B_soma", "B_reso", "B_other"], "B_casc", "砂"],
   [4, ["B_soma", "B_reso", "B_casc", "B_other"], "B", "月"],
   [4, ["B", "B_reso", "B_casc", "B_other"], "B_soma", "床"],
@@ -88,13 +127,6 @@ for (const [loop, visits] of [[0, 1], [0, 2], [3, 1], [3, 2], [4, 9]]) {
   assert.deepEqual(park.choices, data.nodes.J.choices);
 }
 assert.equal(JSON.stringify(data), original, "copy rendering must not mutate source nodes");
-const backdrop = js.match(/  function backdropFor\(rank\) \{[^\n]+\}/)?.[0];
-assert.ok(backdrop);
-const getBackdrop = vm.runInNewContext(`(${backdrop})`);
-for (const [rank, expected] of [[0, "entry"], [1, "entry"], [2, "drift"], [9, "drift"], [10, "shell"], [17, "shell"], [18, "outer"], [26, "outer"], [27, "threshold"], [28, "threshold"]]) {
-  assert.equal(getBackdrop(rank), expected);
-}
-assert.ok(js.includes("document.body.dataset.backdrop = backdropFor(state.rank)"));
 assert.ok(!css.includes(".hz-choice.descend .lead::after"), "no red line beneath wrapped choice text");
 assert.ok(!/text-decoration:\s*line-through/.test(css), "available choices are never crossed out");
 const scrawl = css.match(/\.hz-line\.scrawl\.cross\s*\{([^}]+)\}/)?.[1];
@@ -124,4 +156,4 @@ for (const memory of memories) {
 }
 assert.equal(replies.size, 10, "five places answer both opening choices distinctly");
 assert.equal(JSON.stringify(data), original, "cover memories must not rewrite the story");
-console.log("immersion-copy smoke PASS (no opening glossary, device-free ending, path memory, five backdrops, readable marks, 10 return replies)");
+console.log("immersion-copy smoke PASS (no opening glossary, device-free ending, path memory, readable marks, 10 return replies)");
