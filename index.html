@@ -32,7 +32,7 @@
   <script>setTimeout(function () { var l = document.querySelector('link[rel="stylesheet"]'); if (l && !l.sheet && l.href.indexOf("retry") < 0) l.href += "&retry"; }, 10000);</script>
   <!-- 二度とも届かなければ、大きさの決まらない絵だけを下げて、言葉とボタンを見えるところに残す。 -->
   <style>html[data-plain] .hz-bg { display: none; }</style>
-  <link rel="stylesheet" href="slice.css?v=e90" onerror="this.onerror=function(){document.documentElement.setAttribute('data-plain','')};this.href+='&amp;retry'" />
+  <link rel="stylesheet" href="slice.css?v=e91" onerror="this.onerror=function(){document.documentElement.setAttribute('data-plain','')};this.href+='&amp;retry'" />
 </head>
 <body data-phase="surface">
   <div class="hz-bg" aria-hidden="true">
@@ -436,7 +436,7 @@
       <h3 data-i18n>記録とこの版</h3>
       <div class="hz-settings-release">
         <p class="hz-settings-hint" data-i18n>夜の数・認識・通った部屋は、このブラウザに残ります。ページを開き直すと、見つけた記憶は消え、設定と庭は元に戻り、下りている途中でも入口から始まります。全部消して初めに戻すには、結末で「降下と記憶の記録」を開き、「すべて忘れる」を押します。</p>
-        <p><span data-i18n>表示中の版</span>: <output id="build-version">E90</output></p>
+        <p><span data-i18n>表示中の版</span>: <output id="build-version">E91</output></p>
         <p id="settings-refresh-note" class="hz-settings-hint" data-i18n>更新を確認すると入口に戻ります。旅の記録は残ります。</p>
         <button id="settings-refresh" class="hz-chip" type="button" aria-describedby="settings-refresh-note" data-i18n>更新を確認して開き直す</button>
       </div>
@@ -464,8 +464,8 @@
     //          無ければ、いまの worker 越しに取れる runtime が新版か確かめて起動する（E90）。それも駄目な時だけ
     //          再試行を出し、controllerchange を待ち続けて、遅れて activate したら自動 reload。
     (() => {
-      const SW_URL = "sw.js?v=e90";
-      const RUNTIME_URL = "slice.js?v=e90";
+      const SW_URL = "sw.js?v=e91";
+      const RUNTIME_URL = "slice.js?v=e91";
       const cssLink = document.querySelector('link[rel="stylesheet"]');
       const CSS_URL = cssLink ? cssLink.getAttribute("href").split("&")[0] : "";
       const expectedController = new URL(SW_URL, document.baseURI).href;

@@ -1,4 +1,4 @@
-/* release e90 — この印で、保存した見た目がこの版のものか確かめる（sw.js） */
+/* release e91 — この印で、保存した見た目がこの版のものか確かめる（sw.js） */
 /* Hazama 狭間 — 本番ランタイムの没入表示（単一ビルド）
    北極星: 進行する対話が、進むほどプレイヤーを狭間へ沈める／戻りにくくする。
    トーン: 硬い・乾いた・サイバーパンク・威圧（沈黙＝圧）。詩性は異物感のためだけに残す。
@@ -1793,6 +1793,7 @@ body.in-hollow .hz-bg * { animation-play-state:paused !important; }
 #hollow-recall::after { content:""; width:.42em; height:.42em; border:solid currentColor; border-width:1px 1px 0 0; transform:rotate(45deg); }
 #hollow-line[data-more] { pointer-events:auto; cursor:pointer; }
 #hollow-line[data-past] { color:#bbf7ef; }
+#hollow-line .hollow-star, #hollow-line[data-who="star"] { color:#ffdf9e; }
 #hollow-line[data-past] ~ #hollow-recall::before { background:#ffdf9e; }
 @media (hover:hover) {
   #hollow #hollow-recall:hover { color:#ffecbd; }
@@ -1809,7 +1810,8 @@ body.in-hollow .hz-bg * { animation-play-state:paused !important; }
   filter:brightness(.91); box-shadow:inset 0 3px 9px #28191555;
 }
 #hollow-read { justify-self:start; }
-#hollow-sound { justify-self:end; }
+/* 音が使えないときの長い表示も、中央の部屋名の手前で折り返す。 */
+#hollow #hollow-sound { justify-self:end; max-width:100%; white-space:normal; text-wrap:balance; overflow-wrap:anywhere; }
 #hollow-doors { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
 #hollow #hollow-doors button {
   position:absolute; left:0; top:0; font-size:calc(.85rem * var(--ui)); white-space:nowrap; background:none;
@@ -1925,6 +1927,7 @@ html:lang(en) :is(#hollow,#soundings) :is(button,#hollow-place,#hollow-line,#hol
 @media(max-width:720px) {
   #hollow { --mx:13px; --stick:clamp(82px,23vw,105px); }
   #hollow header { padding-top:max(env(safe-area-inset-top),12px); }
+  #hollow #hollow-sound { padding-inline:6px; }
   #hollow button { padding-inline:11px; font-size:calc(.81rem * var(--ui)); gap:4px; }
   #hollow-place { font-size:calc(1.06rem * var(--ui)); max-width:42vw; letter-spacing:.04em; }
   #hollow-chapter { font-size:calc(.65rem * var(--ui)); }
