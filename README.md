@@ -15,6 +15,7 @@
 | 「物語を読む」 | 同じ物語を、部屋の絵と文章で読む |
 
 地下を歩いているときは「読む」で同じ部屋の文章が開き、「歩く」で戻ります。
+拾った記憶を星に結んで「もう一度、沈む」と、次の夜は五つの水門へその星を連れていけます。歩いて門を通ると、星の返事が月と同じ色で浮かびます。月を押すと、昨夜の一節と読み比べられます。星はページを読み直すと消えます。
 画面の ● は引き返せる道の数（戻り道）です。◆ は「認識」で、戻り道を使って踏みこむ選択や、鏡の門で思い出すことで灯ります。六つ灯ると、それを手放して、いちばん深い結末へ下りられます。
 結末では「もう一度、沈む」か「庭へ帰る」を選べます。
 
@@ -64,12 +65,12 @@ python -m http.server
 ## 本編のファイルを直すとき
 
 1. [AGENTS.md](AGENTS.md) を読む。公開 URL、保存キー、`depths-shell.json` の形は、相談なしに変えない。
-2. 版（`e90` のような番号）を上げる。次の 8 か所をそろえる。詳しくは AGENTS.md の「Version / Cache Discipline」。
+2. 版（`e91` のような番号）を上げる。次の 8 か所をそろえる。詳しくは AGENTS.md の「Version / Cache Discipline」。
    - `index.html` の 4 か所: `slice.css?v=`、`SW_URL`、`RUNTIME_URL`、設定に出る版 `build-version`（大文字）
    - `slice.js` の 3 か所: `locales/en.json?v=`、`depths-shell.json?v=`、`sw.js?v=`
    - `sw.js` の `VERSION`
 
-   このほか、`slice.css` の一行目の印 `release e90` もそろえる。部屋の文を変えたときは、検査が知らせる番号を `sw.js` の `ROOMS_SIGN` に入れる。
+   このほか、`slice.css` の一行目の印 `release e91` もそろえる。部屋の文を変えたときは、検査が知らせる番号を `sw.js` の `ROOMS_SIGN` に入れる。
 3. 変えたことを [docs/CHANGELOG.md](docs/CHANGELOG.md) の先頭に書く。この README は、今の説明が変わるときだけ直す。
 4. 下の検査を通す。
 

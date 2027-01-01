@@ -62,4 +62,4 @@
 - 取る：全体をいちばん妨げている問題に効くものを1つ。選び方は [AUTONOMOUS-RUN.md](AUTONOMOUS-RUN.md)。
 - 同時に動くとき：行の末尾に `status: wip — <agent> <date>` を足してから始める。
 - 閉じる：行と結果を [archive/backlog-closed.md](archive/backlog-closed.md) の「閉じた項目」へ移し、[SESSION-LEDGER.md](SESSION-LEDGER.md) に記録する。人を待つ項目は、本人の結果が届くまで閉じない。
-- 足す：1行で、何を・なぜ。次の番号は `HZ-BL-048`。
+- 足す：1行で、何を・なぜ。次の番号は `HZ-BL-049`。

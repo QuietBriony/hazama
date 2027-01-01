@@ -686,11 +686,13 @@ for (const mode of ["missing", "unsupported", "throws"]) {
       h.context.worldSeed = () => seed * 7919;
       for (let i = 0; i < 4; i++) {
         h.context.revealToken++;
-        state.attunement = lit; state.stars = { seen: new Set(touched) };
+        const recalled = older === walked ? undefined : touched[0] || "det_mirror";
+        state.attunement = lit; state.stars = { seen: new Set(touched), recalled };
         h.context.renderEchoChoices(h.node, mirror); h.advance(unlockMs);
         const button = h.choicesEl.querySelectorAll(".hz-choice")[i], room = button.getAttribute("data-fragment");
         button.click();
         const mine = walked.includes(room), where = `${mirror}, ${older === walked ? "first night" : "after many nights"}: ${room}`;
+        if (!mine && recalled) assert.notEqual(room, recalled, "the moon's memory must not be a decoy");
         if (mine) right.push(room);
         assert.equal(state.attunement, room === null ? lit : mine ? lit + 1 : Math.max(0, lit - 1), where);
       }

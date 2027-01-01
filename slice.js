@@ -2199,7 +2199,9 @@
     // プールを決定論シャッフルして先頭から取る＝重複なし・プールが2未満でも自然に減る。
     // 夜を重ねて未訪問が足りなくなったら、今夜は通っていない部屋を混ぜる（問いは「今夜」と聞く）。
     // E90: 今夜の景色とよく似た一節は、借り物と呼ばない。一つ目の鏡に出た借り物も、二つ目には出さない。
-    const fair = (list) => list.filter((k) => !(ECHO_KIN[k] || []).some((room) => descentEchoes.has(room) || state.visits[room]) && !state.stars?.lent?.includes(k));
+    // 月で読み返した一節も、見ていないとは言わせない。今夜も出会ったなら正解にはなれる。
+    const fair = (list) => list.filter((k) => k !== state.stars?.recalled && !state.stars?.lent?.includes(k)
+      && !(ECHO_KIN[k] || []).some((room) => descentEchoes.has(room) || state.visits[room]));
     let falsePool = fair(keys.filter((k) => !state.visits[k] && !state.legacy.detoursSeen.includes(k)));
     if (falsePool.length < 2) falsePool = fair(keys.filter((k) => k !== "A" && !descentEchoes.has(k)));   // 五つの水門は毎晩通る。借り物とは呼ばない
     for (let i = falsePool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = falsePool[i]; falsePool[i] = falsePool[j]; falsePool[j] = t; }
@@ -9776,9 +9778,9 @@
     function speak(text,duration=2.6,anywhere=false) {   // anywhere: 触れたものの返事は、門の前でも見せる
       notice=text;until=clock+duration;aloud=anywhere;
       describe();
-      // 動きのない画面では、この時計が進まない。門の前の一行を、隠したままにしない。
+      // 水が止まると時計も止まる。短い知らせのあと、月や門の一行を戻す。
       window.clearTimeout(lapse);
-      if(anywhere && still())lapse=window.setTimeout(()=>{if(notice===text){notice="";describe();}},duration*1000);
+      if(Number.isFinite(duration) && still())lapse=window.setTimeout(()=>{if(notice===text){notice="";describe();}},duration*1000);
     }
     function touch() {
       if(target)stop();
@@ -9801,7 +9803,8 @@
     // of the page can be heard on the shore, one paragraph at a time.
     function spoken() {
       if(room.told)return room.tale[room.told-1].t;
-      const here=shoreVoice(), reply=room.reply;
+      // 水門から脇道へ出たときだけ、門と星の両方に返事がある。本文と同じ順に。
+      const reply=room.reply, here=room.starReply && room.starReply!==reply ? room.starReply : shoreVoice();
       if(!reply)return here;
       return room.echo || reply===here || reply.includes("\n") ||
         reply.length+here.length>(Locale.english ? 104:48) ? reply : reply+"\n"+here;
@@ -9814,6 +9817,8 @@
       const here=shoreVoice(), opening=spoken(), heard=plain(opening);
       const known=(Hollow.retold[room.id]||[]).map(k=>tr(DATA.nodes[room.id].lines[k].t));
       room.tale=[];
+      // 二行に収まらなかった星の返事は、部屋の一節よりも先に。
+      if(room.starReply && !opening.includes(room.starReply))room.tale.push({t:room.starReply,lang:document.documentElement.lang,who:"star"});
       // 鏡の問いは、下の小さな一行に出ている。続きとしては言わない。
       if(!page && !room.echo && !opening.includes(here))room.tale.push({t:here,lang:document.documentElement.lang,who:""});
       for(const p of sceneEl.querySelectorAll(".hz-line:not([data-verdict]):not([data-aside]):not([data-knot])")) {
@@ -9840,8 +9845,10 @@
       if(!open() || committed || !more() || early())return;
       room.told++;room.onward=true;notice="";   // 記憶のそばでも、続きを聞けば本文へ戻る
       // 続きを二度聞いた人には一度だけ、場面をまるごと読める画面があると知らせる。
-      if(++heard===2)speak(tr("左上の「読む」で、この場面をまるごと読める"),6);
-      else describe();
+      if(++heard===2) {
+        speak(tr("左上の「読む」で、この場面をまるごと読める"),6);
+        wake();   // 読む間に水が静まっていても、案内を終えて月を戻す
+      } else describe();
     }
     function describe() {
       if(!room)return;
@@ -9854,7 +9861,8 @@
       const memory=room.atRelic && !room.onward && tr(ECHO_BANK[room.id]);
       show(recall,room.knot && !walking && !d && !memory && !notice);
       if(recall.hidden)room.past=false;
-      hint.hidden=!recall.hidden;
+      const asking=!recall.hidden && room.id==="A" && !room.past && !room.told;
+      hint.hidden=!recall.hidden && !asking;
       if(!recall.hidden)label(recall,room.past ? tr("今夜の返事に戻る") :
         tr("昨夜の「{star}」",{star:tr(Hollow.memoryNames[room.knot])}));
       const telling=!walking && !d && more();
@@ -9869,21 +9877,32 @@
         memory ? tr(state.activeTrunk==="deep" && state.cycle<1 && room.id!=="Z" ? "奥の「鏡の門」で、今夜見たものを訊かれる" :
           state.stars.tied===room.id ? "この記憶は、次の夜の水門へ持っていく" :
           "道案内で、次の夜へ持っていく記憶を選べる") :
-        room.knot && room.id==="A" ? tr("「{star}」を、どの門へ？",{star:tr(Hollow.memoryNames[room.knot])}) :
+        asking ? tr("どの門へ連れていこう。") :
         room.relic && !hush && !hunt.seen.has(room.id) ? tr("{act}と、記憶が残る",{act:tr(Hollow.signFor(room.id)?.[1] || "光に触れる")}) :
         trying ? tr("足もとの印をひとつ押すと、水が応える。") :
         hunt.guide>=0 && room.koiVisible && !room.offscreen && !hush ? tr("{fish}に触れて、{note}の音へ",{fish:guideName(),note:toneTitle(hunt.guide)}) : guidance);
       // 一節が、足もとの一行と続きとにまたがることもある。ここで聞いた言葉を、ひと続きにして照らす。
-      if(!d && !(walking && tag)) {
+      if(!d && !room.past && !(walking && tag)) {
         if(!(room.shown||"").endsWith(primary))room.shown=(room.shown||"")+primary;
         witness(room.id,room.shown);
       }
-      const voice=!d && !memory && !room.past && !(walking && tag) && room.told ? room.tale[room.told-1] : null;
+      // 床を押して門を離れるときは、歩き出した時点でもう本文に戻っている。
+      const narrating=!room.past && (walking ? !tag : !d && !memory);
+      const voice=narrating && room.told ? room.tale[room.told-1] : null;
       line.lang=voice?.lang||(!walking&&d?.lang)||document.documentElement.lang;
       const written=voice && !walking && !notice && voice.note;
       if(voice?.who)line.dataset.who=voice.who; else line.removeAttribute("data-who");
       hint.lang=(!walking && d?.subLang)||document.documentElement.lang;
-      label(line,primary);
+      // 月と同じ色は、星が返した言葉だけに。読み上げには一続きの文を渡す。
+      if(line.textContent!==primary) {
+        const star=room.starReply, at=star && narrating && !room.told ? primary.indexOf(star) : -1;
+        if(at<0)line.textContent=primary;
+        else {
+          const light=document.createElement("span");
+          light.className="hollow-star";light.textContent=star;
+          line.replaceChildren(primary.slice(0,at),light,primary.slice(at+star.length));
+        }
+      }
       line.toggleAttribute("data-past",!!room.past);
       label(price,d && !walking ? d.effect:"");
       price.hidden=!price.textContent;
@@ -9907,6 +9926,7 @@
     recall.onclick=()=>{
       if(!open() || committed || recall.hidden || !room)return;
       room.past=!room.past;
+      if(room.past)state.stars.recalled=room.knot;
       notice="";
       describe();
     };
@@ -10236,6 +10256,8 @@
     function finishWalk() {
       const arrived=target;
       target=null;stops=[];player.walk=0;
+      // 物のそばで「続きを聞く」を押したあとも、もう一度たどれば同じ記憶に戻れる。
+      if(arrived?.kind==="relic" && room.atRelic)room.onward=false;
       ripen();describe();
       if(arrived?.kind==="gate" && near===arrived.i) {
         player.dirY=-1;player.dirX=0;
@@ -10486,7 +10508,11 @@
         // The answer to the last gate comes first, at a mirror as anywhere else; the question waits below it.
         if(!answered)room.reply=sceneEl.querySelector("[data-landing]")?.getAttribute("data-landing");
         room.arrivedBy=answered ? arrivedBy : room.reply;   // 鏡に答えたあとの続きで、着いたときの一行を言い直さない
-        if(!echo)room.knot=sceneEl.querySelector("[data-knot]")?.getAttribute("data-knot");
+        if(!echo) {
+          const star=sceneEl.querySelector("[data-knot]");
+          room.knot=star?.getAttribute("data-knot");
+          room.starReply=star?.getAttribute("data-landing");
+        }
         // The one who waited speaks in five short lines. There, start with the first of them.
         gatherTale();
         if(answered)room.tale=room.tale.filter(p=>!heardHere.includes(plain(p.t)));
@@ -10528,6 +10554,7 @@
     }
     function releaseView() {
       Preferences.walk=null;
+      window.clearTimeout(lapse);
       sleepFrame();releaseInput();Audio.stopLake();
       if(guide.open)guide.close();
       if(dialog.open)dialog.close();
@@ -10943,7 +10970,7 @@
         if (!response.ok) throw new Error("English catalog HTTP " + response.status);
         return response.json();
       }).then(Locale.install);
-      const url = "locales/en.json?v=e90";
+      const url = "locales/en.json?v=e91";
       // 前の版の言葉が保存されていることがある。使えなければ、保存分を通らない住所で一度だけ取り直す。
       loading = take(url, "default").catch(() => take(url + "&retry", "no-cache"));
       loading.catch(() => { loading = null; }).finally(() => window.clearTimeout(timer));   // 失敗したら、次に選んだときに取り直す
@@ -10992,7 +11019,7 @@
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10000);
     try {
-      const rooms = "depths-shell.json?v=e90";
+      const rooms = "depths-shell.json?v=e91";
       // 更新中は、導入中の worker も同じ住所を取りに行く。控えを通すと、その一つが止まった時にこちらも待たされる。
       let updating = false;
       try { updating = !!navigator.serviceWorker?.controller; } catch { /* worker を使えない場所 */ }
@@ -11135,7 +11162,7 @@
     if (!("serviceWorker" in navigator)) return;
     try { if (!navigator.serviceWorker) return; } catch (_) { return; }   // E58: opaque origin（sandbox iframe 等）では getter が SecurityError を投げる
     const register = () => {
-      navigator.serviceWorker.register("sw.js?v=e90", { scope: "./", updateViaCache: "none" }).then((reg) => {
+      navigator.serviceWorker.register("sw.js?v=e91", { scope: "./", updateViaCache: "none" }).then((reg) => {
         if (typeof reg.update === "function") reg.update().catch(() => {});
       }).catch((err) => console.warn("[Hazama slice] SW register failed:", err));
     };

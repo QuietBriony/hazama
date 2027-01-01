@@ -246,6 +246,7 @@ const start=plan("zero",2,1);
 }
 // A tied star gets its own line on crossing a sluice. The act of
 // approaching a gate must not consume it or rewrite a later visit.
+const crossings=[];
 {
   const state={}, jaReplies=new Set(), enReplies=new Set();
   const knot=vm.runInNewContext(
@@ -271,6 +272,7 @@ const start=plan("zero",2,1);
       assert.equal(result.choices,nodes[to].choices);
       assert.equal(result.lines[1],nodes[to].lines[0]);
       assert.ok(line.t && en[line.t],id+" / "+to);
+      crossings.push({id,to,line});
       jaReplies.add(line.t);enReplies.add(en[line.t]);
       assert.equal(state.stars.carried,null);
       assert.equal(state.stars.tied,"A");
@@ -398,11 +400,11 @@ assert.ok(!/id="hollow-take"[^>]*aria-describedby/.test(read("index.html")),"the
   const listen=vm.runInNewContext([
     "(room,sceneEl,state,english,tr)=>{",
     "  let notice='',until=0,clock=0,committed=false,near=-1,target=null,heard=0,now=349,passed=0,lapse=0; const window={clearTimeout(){}};",
-    "  const Locale={english}, doors=[], desk=false, hunt={found:[],tones:[],trial:'',guide:-1,seen:new Set()}, descentEchoes=new Map();",
+    "  const Locale={english}, doors=[], desk=false, still=()=>false, hunt={found:[],tones:[],trial:'',guide:-1,seen:new Set()}, descentEchoes=new Map();",
     "  const document={documentElement:{lang:''}}, performance={now:()=>now};",
     "  const [line,hint,take,recall,price]=[0,0,0,0,0].map(()=>({textContent:'',dataset:{},attrs:{},style:{},classList:{toggle(){}},",
     "    toggleAttribute(k,on){this.dataset[k]=on;},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];}}));",
-    "  function open(){return true;} function canTry(){return false;} function show(el,on){el.hidden=!on;}",
+    "  let woke=false; function open(){return true;} function wake(){woke=true;} function canTry(){return false;} function show(el,on){el.hidden=!on;}",
     extract(/  function witness\(id, text\) \{[\s\S]*?\n  \}/),
     extract(/  const sentences = .*/),
     ...["label","plain","early","more","shoreVoice","spoken","gatherTale","tell","describe","speak"].map(own),
@@ -413,7 +415,7 @@ assert.ok(!/id="hollow-take"[^>]*aria-describedby/.test(read("index.html")),"the
     "  const hasty=line.textContent!==said[0], first=known();",
     "  for(now=350;more();){if(!line.dataset['data-more'])throw Error('the words do not say they go on');line.onclick();hear();}",
     "  if(line.dataset['data-more'])throw Error('nothing is left to hear');",
-    "  return {said,offers,hasty,first,known:known(),plain,hands:room.tale.map(t=>t.who)};",
+    "  return {said,offers,hasty,first,woke,known:known(),plain,hands:room.tale.map(t=>t.who)};",
     "}"
   ].join("\n"),{Hollow:world,DATA:{nodes},ECHO_BANK:echoes});
   const {GATE_REPLIES:replies,arrivalOpening,landingLine,UNTOLD,sentences:cut}=vm.runInNewContext([
@@ -445,7 +447,8 @@ assert.ok(!/id="hollow-take"[^>]*aria-describedby/.test(read("index.html")),"the
     const page=lines.map(l=>({textContent:tr(l.t),dataset:{},classList:{contains:()=>false},
       getAttribute:name=>name==="data-untold" ? l.untold?.split("|")[english ? 1:0]??null:l.landing ? tr(l.landing):null, hasAttribute:()=>!!l.whole}));
     const room={...plan(id,nodes[id].choices.length,1),since:0,reply:page[0].getAttribute()};
-    const {said,offers,hasty,first,known,plain}=listen(room,{querySelectorAll:()=>page},{id,garden,steps:9,stars:{}},english,tr);
+    const {said,offers,hasty,first,woke,known,plain}=listen(room,{querySelectorAll:()=>page},{id,garden,steps:9,stars:{}},english,tr);
+    if(said.length>=3)assert.ok(woke,"the reading tip must expire even after a long pause in "+id);
     if(garden)assert.equal(said[0],tr("消したはずの画面に『まだ、見ている？』"));
     assert.ok(!hasty,"the press that opened the gate tells nothing "+id);
     assert.equal(new Set(said).size,said.length,"told twice "+id);
@@ -683,12 +686,36 @@ assert.ok(blocked.y < start.spawn.y+start.spawn.r && blocked.y > start.spawn.y);
     "  const document={documentElement:{lang:'ja'}}, mark=()=>({textContent:'',dataset:{},style:{setProperty(){}},classList:{toggle(){}},toggleAttribute(){},setAttribute(){},getAttribute(){},removeAttribute(){}});",
     "  const [line,hint,take,recall,price,ways]=[0,0,0,0,0,0].map(mark), $=()=>ways, doors=[{lead:'門の言葉',sub:'門の値打ち',effect:'',button:{},label:mark()}];",
     "  const room={...Hollow.plan('B',1,1),aside,since:0,reply:'',tale:[],told:0};",
+    "  const open=()=>true, player={}, ripen=()=>{}, landFocus=false;",
+    "  document.createElement=()=>({});",
+    "  line.replaceChildren=(a,span,b)=>{line.textContent=a+span.textContent+b;line.span=span;};",
+    own("finishWalk"),cut(walk,/    recall\.onclick=\(\)=>\{[\s\S]*?\n    \};/),
     "  function canTry(){return false;} function show(el,on){el.hidden=!on;} function wake(){} function stop(){stops++;target=null;}",
     extract(/  function witness\(id, text\) \{[\s\S]*?\n  \}/),extract(/  const sentences = .*/),extract(/  const TOUCHED = \{[\s\S]*?\n  \};/),
     ...["label","more","shoreVoice","spoken","describe","speak","touch"].map(own),cut(walk,/const RULE=.*/),cut(walk,/const MIRROR_ASKS=.*/),cut(walk,/\$\("hollow-ways"\)\.onclick=.*/),cut(walk,/pad\.addEventListener\("pointerdown",e=>\{[\s\S]*?\n    \}\);/),
-    "  return {later:()=>later,walk(){thumb({button:0,pointerId:1,preventDefault(){}});describe();},touch,speak,rule:()=>ways.onclick(),go(i,on){near=i;target=on ? {title:''}:null;notice='';describe();},hint:()=>hint.textContent,stops:()=>stops};",
+    "  return {room,state,recall,line,hintEl:hint,known:()=>descentEchoes.get(room.id),revisit(){target={kind:'relic'};finishWalk();},",
+    "    later:()=>later,walk(){thumb({button:0,pointerId:1,preventDefault(){}});describe();},touch,speak,rule:()=>ways.onclick(),go(i,on){near=i;target=on ? {title:''}:null;notice='';describe();},hint:()=>hint.textContent,stops:()=>stops};",
     "}"
   ].join("\n"),{Hollow:world,DATA:{nodes},ECHO_BANK:echoes,tr:text=>text});
+  // Yesterday is a comparison, not proof of seeing tonight's memory at the same place.
+  const moon=shore(null,true);
+  Object.assign(moon.room,{id:"A",knot:"B"});moon.go(-1);
+  assert.ok(!moon.recall.hidden && !moon.hintEl.hidden && moon.hint().includes("どの門"));
+  moon.recall.onclick();assert.ok(moon.hintEl.hidden);moon.recall.onclick();
+  moon.speak("読む",6);assert.ok(moon.recall.hidden);assert.equal(moon.later().ms,6000);
+  moon.later().fn();assert.ok(!moon.recall.hidden);
+  moon.speak("灯った。",Infinity);assert.equal(moon.later(),null);
+  Object.assign(moon.room,{id:"B",shown:""});moon.go(-1);moon.recall.onclick();
+  assert.equal(moon.line.textContent,echoes.B);assert.equal(moon.state.stars.recalled,"B");
+  moon.recall.onclick();assert.ok(!moon.known() && !moon.room.shown.includes(echoes.B));
+  Object.assign(moon.room,{atRelic:true,onward:true,tale:[{t:"続き"}],told:1});moon.go(-1);
+  assert.equal(moon.line.textContent,"続き");moon.revisit();
+  assert.equal(moon.line.textContent,echoes.B);assert.equal(moon.room.told,1);assert.ok(moon.known());
+  const back=shore(null);
+  Object.assign(back.room,{knot:"B",reply:"脇道",starReply:"月の返事"});
+  back.go(0);back.go(0,true);back.go(-1);  // door, tap the floor, arrive
+  assert.equal(back.line.textContent,"脇道\n月の返事");
+  assert.equal(back.line.span?.textContent,"月の返事");
   for(const [aside,answer] of [[{kind:"bowl"},"水に触れると、輪がひとつ、縁までひろがった。"],[{kind:"desk",mine:true},"大きな手は、あたたかい。爪のかたちが、私と同じだ。"]]) {
     const at=shore(aside);
     for(const gate of [-1,0]) {
@@ -736,20 +763,24 @@ assert.ok(blocked.y < start.spawn.y+start.spawn.r && blocked.y > start.spawn.y);
 // step, also where the page itself is read first; a new gate is mentioned only while nothing has been read.
 {
   const build=vm.runInNewContext([
-    "(id,views)=>{",
+    "(id,views,english=false)=>{",
     "  let hunt=null,room=null,view=null,player,near=-1,nearAt=0,stops=[],trail=[],target=null,doors=[],notice='',committed=false,call=0,firstReply='',clock=7,shown;",
-    "  const state={id,steps:3,cycle:0,visits:{},stars:{seen:new Set()},waiting:null}, Preferences={walk:{}}, Locale={english:false}, said=[], nothing=()=>{};",
+    "  const state={id,steps:3,cycle:0,visits:{},stars:{seen:new Set()},waiting:null}, Preferences={walk:{}}, Locale={english}, said=[], nothing=()=>{};",
+    "  const tr=t=>english ? en[t]||t : t;",
     "  const el=()=>({dataset:{},replaceChildren:nothing,setAttribute:nothing,removeAttribute:nothing,showModal:nothing,focus:nothing}), $=el, labels=el(), dialog=el(), heading=el(), canvas=null, ctx=null;",
     "  const document={documentElement:{lang:'ja'},body:{classList:{add:nothing}}}, performance={now:()=>9}, requestAnimationFrame=nothing;",
     "  const [sleepFrame,releaseInput,ripen,lean,label,sound,tune,still,paintHollow,place,describe,resize,wake]=Array(13).fill(nothing), baseTones=()=>[], marker=button=>({button}), gauges=()=>shown.news||'', furnish=map=>map, speak=(...what)=>said.push(what);",
     "  const choicesEl={querySelectorAll:()=>[{classList:{contains:name=>name===(shown.echo ? 'echo':shown.opened ? 'newly':'')}}]};",
-    "  const sceneEl={get lastElementChild(){return shown.verdict ? {hasAttribute:()=>true,textContent:shown.verdict}:null;},querySelector:name=>name==='[data-landing]' ? {getAttribute:()=>shown.lines[0][1]||null}:shown.knot ? {getAttribute:()=>shown.knot}:null,",
-    "    querySelectorAll:()=>shown.lines.map(([textContent,landing])=>({textContent,dataset:{},classList:{contains:()=>false},getAttribute:name=>name==='data-landing' && landing||null,hasAttribute:()=>false}))};",
+    "  const page=()=>shown.lines.map(([text,landing,knot])=>({textContent:tr(text),dataset:{},classList:{contains:()=>false},",
+    "    getAttribute:name=>name==='data-landing' ? tr(landing)||null : name==='data-knot' ? knot||null:null,hasAttribute:()=>false}));",
+    "  const sceneEl={get lastElementChild(){return shown.verdict ? {hasAttribute:()=>true,textContent:shown.verdict}:null;},",
+    "    querySelector:name=>page().find(p=>p.getAttribute(name.slice(1,-1))),",
+    "    querySelectorAll:name=>page().filter(p=>!name.includes(':not([data-knot])') || !p.getAttribute('data-knot'))};",
     extract(/  const sentences = .*/),cut(walk,/const MIRROR_ASKS=.*/),...["plain","shoreVoice","spoken","gatherTale","build"].map(own),
     "  for(shown of views)build();",
-    "  return {told:[room.reply,...room.tale.map(p=>p.t)],said};",
+    "  return {told:[room.reply,...room.tale.map(p=>p.t)],opening:spoken(),said};",
     "}"
-  ].join("\n"),{Hollow:world,DATA:{nodes},tr:text=>text});
+  ].join("\n"),{Hollow:world,DATA:{nodes},en});
   const lines=[["長い廊下を渡って、窓の無い部屋に着いた。","廊下の先は、窓の無い部屋。"],["壁の時計だけが、まだ動いている。"]];
   const {told}=build("Q",[{echo:true,lines},{verdict:"視た。",lines}]);
   assert.equal(told[0],"視た。");
@@ -758,7 +789,35 @@ assert.ok(blocked.y < start.spawn.y+start.spawn.r && blocked.y > start.spawn.y);
   assert.ok(told.includes(lines[1][0]) && !told.some(t=>t.includes("廊下")),"the arrival is told twice: "+told);
   const news=(id,view)=>[...build(id,[{lines,...view}]).said.flat()];
   for(const id of ["B","below"])assert.deepEqual(news(id,{news:"灯った。"}),["灯った。",Infinity],"the news is lost in "+id);
-  assert.deepEqual([news("B",{opened:true}),news("below",{opened:true}),news("B",{news:"灯った。",knot:"C"})],[["新しい門が、ひとつ開いている。",Infinity],[],[]]);
+  assert.deepEqual([news("B",{opened:true}),news("below",{opened:true}),news("B",{news:"灯った。",lines:[["星","星","C"]]})],[["新しい門が、ひとつ開いている。",Infinity],[],[]]);
+
+  // E91: the real second-night detour puts its own beat before the star.
+  // Test the caption as well as the page. Each answer belongs on it exactly once.
+  const state={cycle:1,visits:{A:2},legacy:{detoursSeen:[],surfaceBounces:0,maxRank:26}};
+  const route=vm.runInNewContext([
+    extract(/  function mulberry32\([\s\S]*?\n  \}/),extract(/  function hashStr\(.*/),
+    extract(/  const DETOURS = \[[\s\S]*?  const Route = \(\(\) => \{[\s\S]*?\n  \}\)\(\);/),"Route"
+  ].join("\n"),{state,Audio:{setAxis(){}}});
+  route.resolve("A",nodes.A.choices.find(c=>c.to==="B"));
+  const beat=state.resistBeat, detours=Object.keys(nodes).filter(id=>id.startsWith("det_"));
+  assert.ok(beat.landing && en[beat.landing] && detours.length);
+  for(const english of [false,true])for(const {id,to,line} of crossings) {
+    const tr=t=>english ? en[t]:t;
+    const side=to.startsWith("det_");
+    for(const room of side ? detours:[to]) {
+      const page=[[line.t,line.landing,id],...nodes[room].lines.map(l=>[l.t])];
+      if(side)page.unshift([beat.t,beat.landing]);
+      const {opening,told}=build(room,[{lines:page}],english);
+      const answer=tr(line.t), spoken=[opening,...told.slice(1)].join("\n");
+      assert.ok(opening.startsWith((side ? tr(beat.landing)+"\n":"")+answer),room+" loses "+id);
+      assert.equal(spoken.split(answer).length,2,room+" repeats "+id);
+      assert.ok(spoken.includes(tr(places[room][2])),room+" loses the place after "+id);
+    }
+  }
+  const long="ほし".repeat(32);
+  const overflow=build("det_mirror",[{lines:[[beat.t,beat.landing],[long,long,"C"]]}]);
+  assert.equal(overflow.opening,beat.landing);
+  assert.equal(overflow.told[1],long,"a longer translation must survive in the very next line");
 }
 // E90: at the rim of an island a push finds the bridge that leads that way, and no bridge that leads elsewhere.
 {
